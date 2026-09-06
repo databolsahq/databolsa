@@ -1,0 +1,3769 @@
+openapi: 3.1.0
+info:
+  title: DataBolsa Wallet API
+  description: "Carteiras por workspace: posição, transações, importação da B3,
+    custos, histórico e raio-X. É o contrato da extensão `databolsa.wallet`;
+    autentica com a chave de API da plataforma (`db_live_...`), com um access
+    token OAuth do conector ou com a sessão do workspace. O workspace vem da
+    credencial, não da requisição."
+  version: 4.1.1
+servers:
+  - url: https://api.databolsa.com
+    description: Produção
+security:
+  - bearerApiKey: []
+tags:
+  - name: Carteira
+    description: "Carteira e perfil do usuário dono da credencial. A carteira
+      pertence a um WORKSPACE, e o workspace é o DA CREDENCIAL: uma chave criada
+      no pessoal opera as carteiras pessoais; uma criada dentro de uma
+      organização, as dela. Um access token OAuth recebe o workspace escolhido
+      no consentimento. A requisição não escolhe: o header
+      `x-databolsa-workspace`, se enviado, só pode repetir o workspace da
+      credencial — apontar para outro responde 409 `workspace_header_conflict`.
+      O acesso é por RECURSO: cada carteira tem controller e audiência (privada
+      por default; compartilhável no workspace), e a listagem devolve só as
+      acessíveis à credencial. Editar sem permissão responde 403
+      `wallet_resource_forbidden`; apagar exige quem administra a carteira (o
+      controller). Wallet desinstalada responde 404 `wallet_not_installed` e
+      suspensa recusa escrita com 403 `wallet_suspended`."
+components:
+  securitySchemes:
+    bearerApiKey:
+      type: http
+      scheme: bearer
+  schemas:
+    CapabilityDescriptor:
+      type: object
+      properties:
+        id:
+          type: string
+          description: "Id qualificado e estável: `market.indicators.latest`,
+            `wallet.portfolio.create`, `getObjectFacts`."
+        type:
+          type: string
+          enum:
+            - primitive
+            - function
+            - action
+            - system
+          description: "`primitive` é uma operação de Objects (a álgebra do grafo);
+            `function` é cálculo ou composição executável por `POST
+            /v1/functions/{id}/execute`; `action` é escrita de um módulo, com
+            preview e confirmação; `system` é saúde, catálogo e resolução de
+            capacidades."
+        module:
+          type: string
+          description: "Módulo responsável: `core` ou o id da extensão
+            (`databolsa.wallet`)."
+        domain:
+          type: string
+          description: "O assunto: o primeiro segmento do id (`market`, `credit`,
+            `wallet`) ou, nas primitivas, o grupo (`objects`, `system`)."
+        title:
+          type: string
+        description:
+          type: string
+          description: O que a capacidade devolve ou faz, em uma ou duas frases.
+        criterio:
+          type: string
+          description: Quando escolher esta capacidade em vez das primitivas de Objects.
+        subject:
+          oneOf:
+            - type: object
+              properties:
+                mode:
+                  type: string
+                  const: object
+                kinds:
+                  type: array
+                  items:
+                    type: string
+                    enum:
+                      - company
+                      - equity_security
+                      - fund
+                      - service_provider
+                      - instrument
+                      - index
+                      - crypto_asset
+                      - commodity
+                      - country
+                      - indicator
+                      - data_series
+                      - offering
+                      - fund_share_class
+                      - market_event
+                      - role
+                      - sector
+                      - securitization
+                      - norm
+                      - person
+                    description: Tipo canônico do objeto. `equity_security` é o papel, separado de
+                      `company`; `securitization` é a emissão, separada da série
+                      negociável (`instrument`); e `fund_share_class` é a
+                      subclasse, separada da classe com CNPJ (`fund`).
+                      `indicator` representa o conceito medido, enquanto
+                      `data_series` representa uma publicação ou cálculo
+                      específico. `offering`, `market_event` e `norm` são
+                      objetos porque possuem identidade, atributos e relações
+                      próprias. `person` é a pessoa física nomeada em papel
+                      regulado (administrador, conselheiro, acionista
+                      relevante), chaveada por `person_key`, um hash
+                      irreversível; o documento nunca é publicado.
+                  minItems: 1
+                  description: Tipos de objeto que a capacidade aceita como sujeito.
+                subkinds:
+                  type: array
+                  items:
+                    type: string
+                  description: "Quando só um subtipo tem a capacidade (ex.: `fidc`)."
+                grain:
+                  type: string
+                  enum:
+                    - object
+                    - paper
+                  description: "O TETO do grão: `paper` diz que algum tipo responde por papel e
+                    pode exigir `series` (uma companhia com dois papéis); no
+                    próprio papel o mesmo capítulo é de objeto."
+              required:
+                - mode
+                - kinds
+                - grain
+            - type: object
+              properties:
+                mode:
+                  type: string
+                  const: none
+              required:
+                - mode
+            - type: object
+              properties:
+                mode:
+                  type: string
+                  const: resource
+                type:
+                  type: string
+                  description: "Tipo do recurso do módulo que a Action altera (ex.:
+                    `wallet.portfolio`)."
+              required:
+                - mode
+                - type
+        lifecycle:
+          type: string
+          enum:
+            - default
+            - preview
+            - deprecated
+        stability:
+          type: string
+          enum:
+            - stable
+            - preview
+        scopes:
+          type: array
+          items:
+            type: string
+          description: Scopes que a credencial precisa carregar.
+        confirmation:
+          type: string
+          enum:
+            - required
+            - conditional
+            - none
+        execute:
+          type: object
+          properties:
+            method:
+              type: string
+              enum:
+                - GET
+                - POST
+            path:
+              type: string
+          required:
+            - method
+            - path
+          description: Rota de execução (Functions e Actions) ou de leitura (primitivas).
+        describe:
+          type: string
+          description: Rota que devolve o spec completo, com schemas.
+        legacy_operation:
+          type: string
+          description: Operação do contrato que ainda serve o mesmo, enquanto a migração
+            não fecha.
+      required:
+        - id
+        - type
+        - module
+        - domain
+        - title
+        - description
+        - subject
+        - lifecycle
+        - stability
+        - scopes
+        - describe
+    Problem:
+      type: object
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        details:
+          type: object
+          additionalProperties: {}
+          description: O erro em forma legível por programa (`code`, valores recebidos,
+            tetos).
+      required:
+        - type
+        - title
+        - status
+    FunctionDescriptor:
+      type: object
+      properties:
+        id:
+          type: string
+          description: "Id qualificado e estável: `market.indicators.latest`,
+            `wallet.portfolio.create`, `getObjectFacts`."
+        type:
+          type: string
+          const: function
+        module:
+          type: string
+          description: "Módulo responsável: `core` ou o id da extensão
+            (`databolsa.wallet`)."
+        domain:
+          type: string
+          description: "O assunto: o primeiro segmento do id (`market`, `credit`,
+            `wallet`) ou, nas primitivas, o grupo (`objects`, `system`)."
+        title:
+          type: string
+        description:
+          type: string
+          description: O que a capacidade devolve ou faz, em uma ou duas frases.
+        criterio:
+          type: string
+          description: Quando escolher esta capacidade em vez das primitivas de Objects.
+        subject:
+          oneOf:
+            - type: object
+              properties:
+                mode:
+                  type: string
+                  const: object
+                kinds:
+                  type: array
+                  items:
+                    type: string
+                    enum:
+                      - company
+                      - equity_security
+                      - fund
+                      - service_provider
+                      - instrument
+                      - index
+                      - crypto_asset
+                      - commodity
+                      - country
+                      - indicator
+                      - data_series
+                      - offering
+                      - fund_share_class
+                      - market_event
+                      - role
+                      - sector
+                      - securitization
+                      - norm
+                      - person
+                    description: Tipo canônico do objeto. `equity_security` é o papel, separado de
+                      `company`; `securitization` é a emissão, separada da série
+                      negociável (`instrument`); e `fund_share_class` é a
+                      subclasse, separada da classe com CNPJ (`fund`).
+                      `indicator` representa o conceito medido, enquanto
+                      `data_series` representa uma publicação ou cálculo
+                      específico. `offering`, `market_event` e `norm` são
+                      objetos porque possuem identidade, atributos e relações
+                      próprias. `person` é a pessoa física nomeada em papel
+                      regulado (administrador, conselheiro, acionista
+                      relevante), chaveada por `person_key`, um hash
+                      irreversível; o documento nunca é publicado.
+                  minItems: 1
+                  description: Tipos de objeto que a capacidade aceita como sujeito.
+                subkinds:
+                  type: array
+                  items:
+                    type: string
+                  description: "Quando só um subtipo tem a capacidade (ex.: `fidc`)."
+                grain:
+                  type: string
+                  enum:
+                    - object
+                    - paper
+                  description: "O TETO do grão: `paper` diz que algum tipo responde por papel e
+                    pode exigir `series` (uma companhia com dois papéis); no
+                    próprio papel o mesmo capítulo é de objeto."
+              required:
+                - mode
+                - kinds
+                - grain
+            - type: object
+              properties:
+                mode:
+                  type: string
+                  const: none
+              required:
+                - mode
+            - type: object
+              properties:
+                mode:
+                  type: string
+                  const: resource
+                type:
+                  type: string
+                  description: "Tipo do recurso do módulo que a Action altera (ex.:
+                    `wallet.portfolio`)."
+              required:
+                - mode
+                - type
+        lifecycle:
+          type: string
+          enum:
+            - default
+            - preview
+            - deprecated
+        stability:
+          type: string
+          enum:
+            - stable
+            - preview
+        scopes:
+          type: array
+          items:
+            type: string
+          description: Scopes que a credencial precisa carregar.
+        execute:
+          type: object
+          properties:
+            method:
+              type: string
+              enum:
+                - GET
+                - POST
+            path:
+              type: string
+          required:
+            - method
+            - path
+          description: Rota de execução (Functions e Actions) ou de leitura (primitivas).
+        describe:
+          type: string
+          description: Rota que devolve o spec completo, com schemas.
+        legacy_operation:
+          type: string
+          description: Operação do contrato que ainda serve o mesmo, enquanto a migração
+            não fecha.
+        version:
+          type: number
+          const: 1
+        temporal:
+          type: object
+          properties:
+            shape:
+              type: string
+              enum:
+                - series
+                - snapshot
+                - event
+                - static
+            cut:
+              type:
+                - string
+                - "null"
+              enum:
+                - at
+                - date
+                - to
+                - null
+          required:
+            - shape
+            - cut
+        pagination:
+          type: string
+          enum:
+            - cursor
+            - none
+        authority:
+          type: string
+          enum:
+            - canonical
+            - projected
+            - calculated
+        host:
+          type: string
+          enum:
+            - core
+            - hosted
+            - module
+        input_schema:
+          type: object
+          additionalProperties: {}
+          description: JSON Schema do `input` de `execute`.
+        output_schema:
+          type: object
+          additionalProperties: {}
+          description: JSON Schema do `result`.
+        orcamento:
+          type: object
+          properties:
+            calls:
+              type: integer
+          required:
+            - calls
+        example:
+          type: object
+          properties:
+            subject:
+              type: object
+              properties:
+                resolve:
+                  type: string
+                entity_id:
+                  type: string
+                kind:
+                  type: string
+            input:
+              type: object
+              additionalProperties: {}
+            series:
+              type: string
+            at:
+              type: string
+          description: Um corpo de `execute` típico, pronto para copiar.
+        prefer_objects_when:
+          type: string
+          description: Quando a primitiva de Objects responde mais barato que esta Function.
+        nota:
+          type: string
+      required:
+        - id
+        - type
+        - module
+        - domain
+        - title
+        - description
+        - subject
+        - lifecycle
+        - stability
+        - scopes
+        - describe
+        - version
+        - temporal
+        - pagination
+        - authority
+        - host
+        - input_schema
+        - output_schema
+        - orcamento
+    FunctionExecution:
+      type: object
+      properties:
+        function:
+          type: string
+        subject:
+          type:
+            - object
+            - "null"
+          properties:
+            id:
+              type: string
+            kind:
+              type: string
+            subkind:
+              type:
+                - string
+                - "null"
+            name:
+              type:
+                - string
+                - "null"
+            code:
+              type:
+                - string
+                - "null"
+              description: A chave pela qual o sujeito entrou (ticker, CNPJ, id do recurso).
+          required:
+            - id
+            - kind
+            - subkind
+            - name
+            - code
+        at:
+          type: string
+        result:
+          description: O resultado, conforme `output_schema` da função.
+      required:
+        - function
+        - subject
+    ActionDescriptor:
+      type: object
+      properties:
+        id:
+          type: string
+          description: "Id qualificado e estável: `market.indicators.latest`,
+            `wallet.portfolio.create`, `getObjectFacts`."
+        type:
+          type: string
+          const: action
+        module:
+          type: string
+          description: "Módulo responsável: `core` ou o id da extensão
+            (`databolsa.wallet`)."
+        domain:
+          type: string
+          description: "O assunto: o primeiro segmento do id (`market`, `credit`,
+            `wallet`) ou, nas primitivas, o grupo (`objects`, `system`)."
+        title:
+          type: string
+        description:
+          type: string
+          description: O que a capacidade devolve ou faz, em uma ou duas frases.
+        criterio:
+          type: string
+          description: Quando escolher esta capacidade em vez das primitivas de Objects.
+        subject:
+          oneOf:
+            - type: object
+              properties:
+                mode:
+                  type: string
+                  const: object
+                kinds:
+                  type: array
+                  items:
+                    type: string
+                    enum:
+                      - company
+                      - equity_security
+                      - fund
+                      - service_provider
+                      - instrument
+                      - index
+                      - crypto_asset
+                      - commodity
+                      - country
+                      - indicator
+                      - data_series
+                      - offering
+                      - fund_share_class
+                      - market_event
+                      - role
+                      - sector
+                      - securitization
+                      - norm
+                      - person
+                    description: Tipo canônico do objeto. `equity_security` é o papel, separado de
+                      `company`; `securitization` é a emissão, separada da série
+                      negociável (`instrument`); e `fund_share_class` é a
+                      subclasse, separada da classe com CNPJ (`fund`).
+                      `indicator` representa o conceito medido, enquanto
+                      `data_series` representa uma publicação ou cálculo
+                      específico. `offering`, `market_event` e `norm` são
+                      objetos porque possuem identidade, atributos e relações
+                      próprias. `person` é a pessoa física nomeada em papel
+                      regulado (administrador, conselheiro, acionista
+                      relevante), chaveada por `person_key`, um hash
+                      irreversível; o documento nunca é publicado.
+                  minItems: 1
+                  description: Tipos de objeto que a capacidade aceita como sujeito.
+                subkinds:
+                  type: array
+                  items:
+                    type: string
+                  description: "Quando só um subtipo tem a capacidade (ex.: `fidc`)."
+                grain:
+                  type: string
+                  enum:
+                    - object
+                    - paper
+                  description: "O TETO do grão: `paper` diz que algum tipo responde por papel e
+                    pode exigir `series` (uma companhia com dois papéis); no
+                    próprio papel o mesmo capítulo é de objeto."
+              required:
+                - mode
+                - kinds
+                - grain
+            - type: object
+              properties:
+                mode:
+                  type: string
+                  const: none
+              required:
+                - mode
+            - type: object
+              properties:
+                mode:
+                  type: string
+                  const: resource
+                type:
+                  type: string
+                  description: "Tipo do recurso do módulo que a Action altera (ex.:
+                    `wallet.portfolio`)."
+              required:
+                - mode
+                - type
+        lifecycle:
+          type: string
+          enum:
+            - default
+            - preview
+            - deprecated
+        stability:
+          type: string
+          enum:
+            - stable
+            - preview
+        scopes:
+          type: array
+          items:
+            type: string
+          description: Scopes que a credencial precisa carregar.
+        confirmation:
+          type: string
+          enum:
+            - required
+            - conditional
+            - none
+          description: "`required` exige `confirmed: true` no execute; `conditional` exige
+            quando o preview traz `warnings`; `none` executa direto."
+        execute:
+          type: object
+          properties:
+            method:
+              type: string
+              enum:
+                - GET
+                - POST
+            path:
+              type: string
+          required:
+            - method
+            - path
+          description: Rota de execução (Functions e Actions) ou de leitura (primitivas).
+        describe:
+          type: string
+          description: Rota que devolve o spec completo, com schemas.
+        legacy_operation:
+          type: string
+          description: Operação do contrato que ainda serve o mesmo, enquanto a migração
+            não fecha.
+        version:
+          type: number
+          const: 1
+        preview:
+          type: boolean
+          description: Se `POST …/preview` existe para esta Action.
+        idempotency:
+          type: string
+          enum:
+            - key
+            - natural
+          description: "`key` aceita `idempotency_key` e repete a resposta da primeira
+            execução; `natural` já é idempotente pelo próprio efeito."
+        effects:
+          type: array
+          items:
+            type: string
+          description: Efeitos colaterais, um por frase.
+        audit_event:
+          type: string
+        input_schema:
+          type: object
+          additionalProperties: {}
+        output_schema:
+          type: object
+          additionalProperties: {}
+        preview_path:
+          type:
+            - string
+            - "null"
+      required:
+        - id
+        - type
+        - module
+        - domain
+        - title
+        - description
+        - subject
+        - lifecycle
+        - stability
+        - scopes
+        - confirmation
+        - describe
+        - version
+        - preview
+        - idempotency
+        - effects
+        - audit_event
+        - input_schema
+        - output_schema
+        - preview_path
+    ActionPreview:
+      type: object
+      properties:
+        action:
+          type: string
+        summary:
+          type: string
+          description: O efeito em uma frase, para mostrar a quem confirma.
+        effects:
+          type: array
+          items:
+            type: string
+        target:
+          description: O recurso que seria alterado, como está hoje.
+        changes:
+          description: O que mudaria, no formato do módulo.
+        warnings:
+          type: array
+          items:
+            type: string
+          default: []
+        requires_confirmation:
+          type: boolean
+      required:
+        - action
+        - summary
+        - effects
+        - warnings
+        - requires_confirmation
+    ActionExecution:
+      type: object
+      properties:
+        action:
+          type: string
+        result: {}
+        replayed:
+          type: boolean
+          description: true quando a resposta veio da primeira execução com a mesma
+            `idempotency_key`.
+        audit_event:
+          type: string
+      required:
+        - action
+        - replayed
+        - audit_event
+    FunctionInput_wallet_portfolios_list:
+      type: object
+    FunctionOutput_wallet_portfolios_list:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              name:
+                type: string
+              ledger_assets:
+                type: integer
+                description: Linhas de ativo no ledger, incluindo posições encerradas e tickers
+                  fundidos por sucessão.
+              created_at:
+                type: string
+              exclude_from_consolidated:
+                type: boolean
+            required:
+              - id
+              - name
+              - ledger_assets
+              - created_at
+              - exclude_from_consolidated
+        meta:
+          type: object
+          properties:
+            next_cursor:
+              type:
+                - string
+                - "null"
+              description: Cursor da próxima página; null quando a resposta é página única ou
+                a última.
+            count:
+              type: integer
+              description: Itens nesta página.
+          required:
+            - next_cursor
+            - count
+      required:
+        - data
+        - meta
+    FunctionInput_wallet_portfolio_get:
+      type: object
+      properties:
+        include:
+          type: string
+          description: "Camadas extras, separadas por vírgula: `transactions` embute o
+            ledger em cada posição, `closed` traz as encerradas, `monthly` as
+            séries mensais por posição."
+    FunctionOutput_wallet_portfolio_get:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        visibility:
+          type: string
+        created_at:
+          type:
+            - string
+            - "null"
+        exclude_from_consolidated:
+          type: boolean
+          description: true = carteira de simulação, fora do patrimônio consolidado.
+        patrimonio:
+          type: number
+        invested:
+          type: number
+        unrealized_pl:
+          type: number
+        unrealized_pct:
+          type: number
+        realized_pl:
+          type: number
+        realized_by_month:
+          type: object
+          additionalProperties:
+            type: number
+        income_received:
+          type: number
+        income_by_month:
+          type: object
+          additionalProperties:
+            type: number
+        total_pl:
+          type: number
+        xirr:
+          type:
+            - number
+            - "null"
+          description: Retorno money-weighted anualizado (decimal).
+        day_change_brl:
+          type: number
+        day_change_pct:
+          type: number
+        kind_mix:
+          type: string
+          description: Composição em linguagem natural (3 ações · 2 FIIs).
+        is_watchlist:
+          type: boolean
+        any_unpriced:
+          type: boolean
+        any_cost_unknown:
+          type: boolean
+        fx:
+          type:
+            - object
+            - "null"
+          properties:
+            usd_brl:
+              type: number
+            as_of:
+              type: string
+            source:
+              type: string
+              enum:
+                - usdt
+                - bcb
+            change_pct:
+              type:
+                - number
+                - "null"
+          required:
+            - usd_brl
+            - as_of
+            - source
+            - change_pct
+          description: Câmbio que valorou as posições em moeda estrangeira; null quando a
+            carteira não tem nenhuma.
+        holdings:
+          type: array
+          items:
+            type: object
+            properties:
+              symbol:
+                type: string
+              asset_type:
+                type: string
+              name:
+                type: string
+              qty:
+                type: number
+              avg_price:
+                type:
+                  - number
+                  - "null"
+              invested_cost:
+                type:
+                  - number
+                  - "null"
+              cost_basis_known:
+                type: boolean
+              price:
+                type:
+                  - number
+                  - "null"
+              change_pct:
+                type:
+                  - number
+                  - "null"
+              market_value:
+                type:
+                  - number
+                  - "null"
+              unrealized_pl:
+                type:
+                  - number
+                  - "null"
+              unrealized_pct:
+                type:
+                  - number
+                  - "null"
+              realized_pl:
+                type:
+                  - number
+                  - "null"
+              realized_by_month:
+                type: object
+                additionalProperties:
+                  type: number
+                description: Só com include=monthly.
+              income_received:
+                type: number
+              income_by_month:
+                type: object
+                additionalProperties:
+                  type: number
+                description: Só com include=monthly.
+              weight_pct:
+                type:
+                  - number
+                  - "null"
+              day_change_brl:
+                type:
+                  - number
+                  - "null"
+              added_at:
+                type:
+                  - string
+                  - "null"
+              tx_count:
+                type: integer
+              closed:
+                type: boolean
+              is_watchlist:
+                type: boolean
+              priced:
+                type: boolean
+              renamed_to:
+                type:
+                  - string
+                  - "null"
+              merged_from:
+                type:
+                  - array
+                  - "null"
+                items:
+                  type: string
+              currency:
+                type: string
+              price_native:
+                type:
+                  - number
+                  - "null"
+              fx_rate:
+                type:
+                  - number
+                  - "null"
+              native:
+                type:
+                  - object
+                  - "null"
+                properties:
+                  currency:
+                    type: string
+                  avg_price:
+                    type:
+                      - number
+                      - "null"
+                  invested_cost:
+                    type:
+                      - number
+                      - "null"
+                  cost_basis_known:
+                    type: boolean
+                  price:
+                    type:
+                      - number
+                      - "null"
+                  change_pct:
+                    type:
+                      - number
+                      - "null"
+                  market_value:
+                    type:
+                      - number
+                      - "null"
+                  unrealized_pl:
+                    type:
+                      - number
+                      - "null"
+                  unrealized_pct:
+                    type:
+                      - number
+                      - "null"
+                  realized_pl:
+                    type:
+                      - number
+                      - "null"
+                  income_received:
+                    type: number
+                required:
+                  - currency
+                  - avg_price
+                  - invested_cost
+                  - cost_basis_known
+                  - price
+                  - change_pct
+                  - market_value
+                  - unrealized_pl
+                  - unrealized_pct
+                  - realized_pl
+                  - income_received
+                description: A mesma posição na moeda de negociação, quando não é real; o
+                  retorno aqui é o do ativo, sem o câmbio.
+              asset_id:
+                type:
+                  - string
+                  - "null"
+              meta:
+                description: Metadados da linha do ativo (taxa contratada de renda fixa, por
+                  exemplo).
+              valuation:
+                type:
+                  - string
+                  - "null"
+                enum:
+                  - market
+                  - accrual
+                  - cost
+                  - null
+                description: Como a posição foi valorada.
+              unrealized_pct_reason:
+                type:
+                  - string
+                  - "null"
+                enum:
+                  - zero_cost
+                  - cost_unknown
+                  - null
+                description: Por que o percentual não-realizado é nulo numa posição valorada.
+              transactions:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id:
+                      type: string
+                    kind:
+                      type: string
+                      description: buy, sell, split ou adjust.
+                    trade_date:
+                      type: string
+                      description: Data da operação, AAAA-MM-DD.
+                    quantity:
+                      type: number
+                    price:
+                      type:
+                        - number
+                        - "null"
+                      description: Preço unitário na moeda da linha; null quando o custo é
+                        desconhecido.
+                    fees:
+                      type: number
+                    ratio:
+                      type:
+                        - number
+                        - "null"
+                      description: Fator do split; só em kind=split.
+                    event_kind:
+                      type:
+                        - string
+                        - "null"
+                      description: Subtipo do evento societário de origem, quando a linha veio de
+                        evento.
+                    note:
+                      type:
+                        - string
+                        - "null"
+                    currency:
+                      type: string
+                      description: Moeda de price e fees desta linha; o ledger vai cru, como lançado.
+                  required:
+                    - id
+                    - kind
+                    - trade_date
+                    - quantity
+                    - price
+                    - fees
+                    - ratio
+                    - event_kind
+                    - note
+                    - currency
+                description: Só com include=transactions.
+            required:
+              - symbol
+              - asset_type
+              - name
+              - qty
+              - avg_price
+              - invested_cost
+              - cost_basis_known
+              - price
+              - change_pct
+              - market_value
+              - unrealized_pl
+              - unrealized_pct
+              - realized_pl
+              - income_received
+              - weight_pct
+              - day_change_brl
+              - added_at
+              - tx_count
+              - closed
+              - is_watchlist
+              - priced
+              - renamed_to
+              - merged_from
+              - currency
+              - price_native
+              - fx_rate
+              - native
+              - asset_id
+              - valuation
+              - unrealized_pct_reason
+        holdings_count:
+          type: integer
+        open_positions:
+          type: integer
+        closed_positions:
+          type: integer
+        watchlist_entries:
+          type: integer
+        merged_assets:
+          type: integer
+          description: Tickers predecessores fundidos nas posições por sucessão.
+        returns:
+          type: object
+          properties:
+            xirr:
+              type:
+                - number
+                - "null"
+            twr:
+              type:
+                - object
+                - "null"
+              properties:
+                cumulative:
+                  type: number
+                  description: Retorno acumulado na janela (decimal; 0,25 = +25%).
+                annualized:
+                  type:
+                    - number
+                    - "null"
+                  description: Equivalente anualizado (decimal); null em janela menor que um mês.
+                months:
+                  type: integer
+                  description: Meses considerados na grade.
+              required:
+                - cumulative
+                - annualized
+                - months
+              description: Retorno time-weighted da série mensal; neutraliza o efeito do
+                timing dos aportes.
+            explain:
+              type: string
+              description: Por que as duas medidas divergem.
+          required:
+            - xirr
+            - twr
+            - explain
+      required:
+        - id
+        - name
+        - visibility
+        - created_at
+        - exclude_from_consolidated
+        - patrimonio
+        - invested
+        - unrealized_pl
+        - unrealized_pct
+        - realized_pl
+        - realized_by_month
+        - income_received
+        - income_by_month
+        - total_pl
+        - xirr
+        - day_change_brl
+        - day_change_pct
+        - kind_mix
+        - is_watchlist
+        - any_unpriced
+        - any_cost_unknown
+        - fx
+        - holdings
+        - holdings_count
+        - open_positions
+        - closed_positions
+        - watchlist_entries
+        - merged_assets
+        - returns
+    FunctionInput_wallet_portfolio_history:
+      type: object
+    FunctionOutput_wallet_portfolio_history:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            type: object
+            properties:
+              month:
+                type: string
+                description: Competência AAAA-MM.
+              patrimonio:
+                type: number
+              aporte:
+                type: number
+                description: Aporte acumulado até o mês.
+              proventos:
+                type: number
+              realizado:
+                type: number
+            required:
+              - month
+              - patrimonio
+              - aporte
+              - proventos
+              - realizado
+        meta:
+          type: object
+          properties:
+            next_cursor:
+              type:
+                - string
+                - "null"
+              description: Cursor da próxima página; null quando a resposta é página única ou
+                a última.
+            count:
+              type: integer
+              description: Itens nesta página.
+            twr:
+              type:
+                - object
+                - "null"
+              properties:
+                cumulative:
+                  type: number
+                  description: Retorno acumulado na janela (decimal; 0,25 = +25%).
+                annualized:
+                  type:
+                    - number
+                    - "null"
+                  description: Equivalente anualizado (decimal); null em janela menor que um mês.
+                months:
+                  type: integer
+                  description: Meses considerados na grade.
+              required:
+                - cumulative
+                - annualized
+                - months
+              description: Retorno time-weighted da série mensal; neutraliza o efeito do
+                timing dos aportes.
+            returns_explain:
+              type: string
+              description: Por que o retorno daqui difere do money-weighted do detalhe.
+          required:
+            - next_cursor
+            - count
+            - twr
+            - returns_explain
+      required:
+        - data
+        - meta
+    FunctionInput_wallet_portfolio_xray:
+      type: object
+    FunctionOutput_wallet_portfolio_xray:
+      type: object
+      properties:
+        by_class:
+          type: array
+          items:
+            type: object
+            properties:
+              class:
+                type: string
+              value_brl:
+                type: number
+              pct:
+                type: number
+            required:
+              - class
+              - value_brl
+              - pct
+        by_sector:
+          type: array
+          items:
+            type: object
+            properties:
+              sector:
+                type: string
+              value_brl:
+                type: number
+              pct:
+                type: number
+            required:
+              - sector
+              - value_brl
+              - pct
+        by_indexer:
+          type: array
+          items:
+            type: object
+            properties:
+              indexer:
+                type: string
+              value_brl:
+                type: number
+              pct:
+                type: number
+            required:
+              - indexer
+              - value_brl
+              - pct
+          description: Percentual sobre o total de renda fixa, não sobre a carteira.
+        by_currency:
+          type: array
+          items:
+            type: object
+            properties:
+              currency:
+                type: string
+              value_brl:
+                type: number
+              pct:
+                type: number
+            required:
+              - currency
+              - value_brl
+              - pct
+        top_positions:
+          type: array
+          items:
+            type: object
+            properties:
+              symbol:
+                type: string
+              class:
+                type: string
+              value_brl:
+                type: number
+              pct:
+                type: number
+            required:
+              - symbol
+              - class
+              - value_brl
+              - pct
+        flags:
+          type: array
+          items:
+            type: string
+          description: Bandeiras factuais de concentração, sem opinião.
+        meta:
+          type: object
+          properties:
+            patrimonio_brl:
+              type: number
+            rf_total_brl:
+              type: number
+            reference:
+              type: string
+            positions_considered:
+              type: integer
+            unpriced_ignored:
+              type: integer
+          required:
+            - patrimonio_brl
+            - rf_total_brl
+            - reference
+            - positions_considered
+            - unpriced_ignored
+      required:
+        - by_class
+        - by_sector
+        - by_indexer
+        - by_currency
+        - top_positions
+        - flags
+        - meta
+    FunctionInput_wallet_portfolio_costs:
+      type: object
+    FunctionOutput_wallet_portfolio_costs:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              symbol:
+                type: string
+              class:
+                type: string
+              name:
+                type:
+                  - string
+                  - "null"
+              value_brl:
+                type: number
+              cost_kind:
+                type: string
+                enum:
+                  - fund_admin_fee
+                  - fii_admin_fee
+                  - tesouro_custody
+                  - rf_cdi_gap
+              annual_cost_pct:
+                type:
+                  - number
+                  - "null"
+                description: Custo anual sobre o valor da posição, já líquido de isenção.
+              annual_cost_brl:
+                type: number
+              recipient:
+                type: string
+                description: "Para quem o custo vai: administrador, gestor, a bolsa ou o
+                  emissor."
+              benchmark:
+                type:
+                  - object
+                  - "null"
+                properties:
+                  label:
+                    type: string
+                  value_pct:
+                    type: number
+                  peers:
+                    type: integer
+                required:
+                  - label
+                  - value_pct
+                description: Referência de comparação; null quando não há par comparável.
+              excess_cost_brl:
+                type:
+                  - number
+                  - "null"
+                description: Parcela acima da referência, em reais por ano.
+              note:
+                type:
+                  - string
+                  - "null"
+            required:
+              - symbol
+              - class
+              - name
+              - value_brl
+              - cost_kind
+              - annual_cost_pct
+              - annual_cost_brl
+              - recipient
+              - benchmark
+              - excess_cost_brl
+              - note
+        not_estimated:
+          type: array
+          items:
+            type: object
+            properties:
+              class:
+                type: string
+              reason:
+                type: string
+              positions:
+                type: integer
+              symbols:
+                type: array
+                items:
+                  type: string
+                description: Até dez símbolos de exemplo do grupo.
+            required:
+              - class
+              - reason
+              - positions
+              - symbols
+        by_recipient:
+          type: array
+          items:
+            type: object
+            properties:
+              recipient:
+                type: string
+              annual_cost_brl:
+                type: number
+            required:
+              - recipient
+              - annual_cost_brl
+        totals:
+          type: object
+          properties:
+            annual_cost_brl:
+              type: number
+            above_reference_brl:
+              type: number
+            pct_of_patrimonio:
+              type:
+                - number
+                - "null"
+          required:
+            - annual_cost_brl
+            - above_reference_brl
+            - pct_of_patrimonio
+        flags:
+          type: array
+          items:
+            type: string
+        meta:
+          type: object
+          properties:
+            patrimonio_brl:
+              type: number
+            reference:
+              type: string
+            positions_considered:
+              type: integer
+            unpriced_ignored:
+              type: integer
+            cdi_12m_pct:
+              type:
+                - number
+                - "null"
+            caveat:
+              type: string
+              description: O que a estimativa cobre e o que fica de fora.
+          required:
+            - patrimonio_brl
+            - reference
+            - positions_considered
+            - unpriced_ignored
+            - cdi_12m_pct
+            - caveat
+      required:
+        - items
+        - not_estimated
+        - by_recipient
+        - totals
+        - flags
+        - meta
+    FunctionInput_wallet_portfolio_look_through:
+      type: object
+    FunctionOutput_wallet_portfolio_look_through:
+      type: object
+      properties:
+        exposures:
+          type: array
+          items:
+            type: object
+            properties:
+              symbol:
+                type: string
+              kind:
+                type: string
+                enum:
+                  - stock
+                  - debenture
+              direct_value_brl:
+                type: number
+              indirect_value_brl:
+                type: number
+              total_value_brl:
+                type: number
+              pct_of_portfolio:
+                type:
+                  - number
+                  - "null"
+              via:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    fund_cnpj:
+                      type: string
+                    fund_name:
+                      type:
+                        - string
+                        - "null"
+                    value_brl:
+                      type: number
+                  required:
+                    - fund_cnpj
+                    - fund_name
+                    - value_brl
+            required:
+              - symbol
+              - kind
+              - direct_value_brl
+              - indirect_value_brl
+              - total_value_brl
+              - pct_of_portfolio
+              - via
+        funds_opened:
+          type: array
+          items:
+            type: object
+            properties:
+              fund_cnpj:
+                type: string
+              fund_name:
+                type:
+                  - string
+                  - "null"
+              position_value_brl:
+                type: number
+              comptc_date:
+                type:
+                  - string
+                  - "null"
+              coverage_pct:
+                type:
+                  - number
+                  - "null"
+                description: Quanto do denominador os ativos divulgados explicam.
+              method:
+                type: string
+                enum:
+                  - pl
+                  - disclosed_sum
+                description: "Denominador usado: patrimônio líquido oficial ou a soma dos ativos
+                  divulgados."
+            required:
+              - fund_cnpj
+              - fund_name
+              - position_value_brl
+              - comptc_date
+              - coverage_pct
+              - method
+        not_opened:
+          type: array
+          items:
+            type: object
+            properties:
+              symbol:
+                type: string
+              fund_name:
+                type:
+                  - string
+                  - "null"
+              position_value_brl:
+                type:
+                  - number
+                  - "null"
+              reason:
+                type: string
+            required:
+              - symbol
+              - fund_name
+              - position_value_brl
+              - reason
+        meta:
+          type: object
+          properties:
+            patrimonio_brl:
+              type: number
+            comptc_dates:
+              type: array
+              items:
+                type: string
+            exposures_truncated:
+              type: integer
+            note:
+              type: string
+            caveat:
+              type: string
+              description: A defasagem da carteira divulgada e o limite de um nível de fundo
+                de fundos.
+          required:
+            - patrimonio_brl
+            - comptc_dates
+            - caveat
+      required:
+        - exposures
+        - funds_opened
+        - not_opened
+        - meta
+    FunctionInput_wallet_portfolio_transactions:
+      type: object
+      properties:
+        entity_id:
+          type: string
+          minLength: 1
+          description: Id do objeto no grafo; dispensa asset_type e symbol.
+        asset_type:
+          type: string
+          minLength: 1
+          description: Classe do ativo (stock, fii, etf, bdr, tesouro, crypto, renda_fixa,
+            debenture, fund, us).
+        symbol:
+          type: string
+          minLength: 1
+          description: Código do ativo (ticker, nome do título do Tesouro ou CNPJ da
+            classe do fundo).
+    FunctionOutput_wallet_portfolio_transactions:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              kind:
+                type: string
+                description: buy, sell, split ou adjust.
+              trade_date:
+                type: string
+                description: Data da operação, AAAA-MM-DD.
+              quantity:
+                type: number
+              price:
+                type:
+                  - number
+                  - "null"
+                description: Preço unitário na moeda da linha; null quando o custo é
+                  desconhecido.
+              fees:
+                type: number
+              ratio:
+                type:
+                  - number
+                  - "null"
+                description: Fator do split; só em kind=split.
+              event_kind:
+                type:
+                  - string
+                  - "null"
+                description: Subtipo do evento societário de origem, quando a linha veio de
+                  evento.
+              note:
+                type:
+                  - string
+                  - "null"
+              currency:
+                type: string
+                description: Moeda de price e fees desta linha; o ledger vai cru, como lançado.
+            required:
+              - id
+              - kind
+              - trade_date
+              - quantity
+              - price
+              - fees
+              - ratio
+              - event_kind
+              - note
+              - currency
+        meta:
+          type: object
+          properties:
+            next_cursor:
+              type:
+                - string
+                - "null"
+              description: Cursor da próxima página; null quando a resposta é página única ou
+                a última.
+            count:
+              type: integer
+              description: Itens nesta página.
+            asset:
+              type: object
+              properties:
+                id:
+                  type: string
+                asset_type:
+                  type: string
+                symbol:
+                  type: string
+              required:
+                - id
+                - asset_type
+                - symbol
+              description: A linha do ativo cujo ledger foi lido.
+          required:
+            - next_cursor
+            - count
+            - asset
+      required:
+        - data
+        - meta
+    FunctionInput_wallet_portfolio_imports:
+      type: object
+    FunctionOutput_wallet_portfolio_imports:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              filename:
+                type:
+                  - string
+                  - "null"
+              source:
+                type: string
+                description: negociacao, movimentacao ou manual, detectado pelo cabeçalho.
+              created_at:
+                type: string
+              summary:
+                description: Contagens do import (linhas entendidas, gravadas, puladas).
+              warnings:
+                description: Avisos registrados na importação.
+            required:
+              - id
+              - filename
+              - source
+              - created_at
+        meta:
+          type: object
+          properties:
+            next_cursor:
+              type:
+                - string
+                - "null"
+              description: Cursor da próxima página; null quando a resposta é página única ou
+                a última.
+            count:
+              type: integer
+              description: Itens nesta página.
+          required:
+            - next_cursor
+            - count
+      required:
+        - data
+        - meta
+    FunctionInput_wallet_portfolio_import_rows:
+      type: object
+      properties:
+        import_id:
+          type: string
+          minLength: 1
+          description: Id do import, como `wallet.portfolio.imports` o publica.
+        status:
+          type: string
+          enum:
+            - imported
+            - ignored
+            - duplicate
+            - error
+          description: Recorta a um desfecho.
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 500
+          description: Linhas por página (1–500, default 100).
+        cursor:
+          type: string
+          description: Cursor da próxima página, como `meta.next_cursor` o devolve.
+      required:
+        - import_id
+    FunctionOutput_wallet_portfolio_import_rows:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            type: object
+            properties:
+              row_index:
+                type: integer
+              status:
+                type: string
+                description: imported, ignored, duplicate ou error.
+              kind:
+                type:
+                  - string
+                  - "null"
+              label:
+                type:
+                  - string
+                  - "null"
+              reason:
+                type:
+                  - string
+                  - "null"
+                description: Por que a linha não virou lançamento.
+              external_id:
+                type:
+                  - string
+                  - "null"
+              raw:
+                description: A linha como veio do arquivo.
+            required:
+              - row_index
+              - status
+              - kind
+              - label
+              - reason
+              - external_id
+        meta:
+          type: object
+          properties:
+            next_cursor:
+              type:
+                - string
+                - "null"
+              description: Cursor da próxima página; null quando a resposta é página única ou
+                a última.
+            count:
+              type: integer
+              description: Itens nesta página.
+            total:
+              type: integer
+              description: Linhas do import que casam com o filtro.
+          required:
+            - next_cursor
+            - count
+            - total
+      required:
+        - data
+        - meta
+    FunctionInput_wallet_import_template_get:
+      type: object
+    FunctionOutput_wallet_import_template_get:
+      type: object
+      properties:
+        filename:
+          type: string
+        content_type:
+          type: string
+        csv:
+          type: string
+          description: O conteúdo do arquivo, como a rota o serve.
+      required:
+        - filename
+        - content_type
+        - csv
+    FunctionInput_wallet_consolidated_get:
+      type: object
+    FunctionOutput_wallet_consolidated_get:
+      type: object
+      properties:
+        has_portfolio:
+          type: boolean
+        carteiras:
+          type: integer
+        patrimonio:
+          type: number
+        invested:
+          type: number
+        unrealized_pl:
+          type: number
+        unrealized_pct:
+          type: number
+        realized_pl:
+          type: number
+        xirr:
+          type:
+            - number
+            - "null"
+          description: Retorno money-weighted anualizado do consolidado (decimal).
+        day_change_brl:
+          type: number
+        kind_mix:
+          type: string
+        any_unpriced:
+          type: boolean
+        positions:
+          type: array
+          items:
+            type: object
+            properties:
+              symbol:
+                type: string
+              asset_type:
+                type: string
+              qty:
+                type: number
+              weight_pct:
+                type:
+                  - number
+                  - "null"
+              market_value:
+                type:
+                  - number
+                  - "null"
+              unrealized_pct:
+                type:
+                  - number
+                  - "null"
+            required:
+              - symbol
+              - asset_type
+              - qty
+              - weight_pct
+              - market_value
+              - unrealized_pct
+          description: Todas as posições consolidadas, maiores primeiro.
+        by_carteira:
+          type: array
+          items:
+            type: object
+            properties:
+              name:
+                type: string
+              patrimonio:
+                type: number
+              unrealized_pct:
+                type: number
+              open_positions:
+                type: integer
+              watchlist_entries:
+                type: integer
+            required:
+              - name
+              - patrimonio
+              - unrealized_pct
+              - open_positions
+              - watchlist_entries
+      required:
+        - has_portfolio
+        - carteiras
+        - patrimonio
+        - invested
+        - unrealized_pl
+        - unrealized_pct
+        - realized_pl
+        - xirr
+        - day_change_brl
+        - kind_mix
+        - any_unpriced
+        - positions
+        - by_carteira
+    FunctionInput_wallet_consolidated_history:
+      type: object
+    FunctionOutput_wallet_consolidated_history:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            type: object
+            properties:
+              month:
+                type: string
+                description: Competência AAAA-MM.
+              patrimonio:
+                type: number
+              aporte:
+                type: number
+                description: Aporte acumulado até o mês.
+              proventos:
+                type: number
+              realizado:
+                type: number
+            required:
+              - month
+              - patrimonio
+              - aporte
+              - proventos
+              - realizado
+        meta:
+          type: object
+          properties:
+            next_cursor:
+              type:
+                - string
+                - "null"
+              description: Cursor da próxima página; null quando a resposta é página única ou
+                a última.
+            count:
+              type: integer
+              description: Itens nesta página.
+            twr:
+              type:
+                - object
+                - "null"
+              properties:
+                cumulative:
+                  type: number
+                  description: Retorno acumulado na janela (decimal; 0,25 = +25%).
+                annualized:
+                  type:
+                    - number
+                    - "null"
+                  description: Equivalente anualizado (decimal); null em janela menor que um mês.
+                months:
+                  type: integer
+                  description: Meses considerados na grade.
+              required:
+                - cumulative
+                - annualized
+                - months
+              description: Retorno time-weighted da série mensal; neutraliza o efeito do
+                timing dos aportes.
+          required:
+            - next_cursor
+            - count
+            - twr
+      required:
+        - data
+        - meta
+    FunctionInput_wallet_suitability_get:
+      type: object
+    FunctionOutput_wallet_suitability_get:
+      type: object
+      properties:
+        profile:
+          type:
+            - object
+            - "null"
+          properties:
+            level:
+              type: string
+              enum:
+                - Conservador
+                - Moderado
+                - Arrojado
+            score:
+              type: integer
+              description: Posição na régua de zero a cem, não uma nota.
+            answers:
+              type: array
+              items:
+                type: object
+                properties:
+                  q:
+                    type: string
+                  a:
+                    type: string
+                required:
+                  - q
+                  - a
+            updatedAt:
+              type: string
+          required:
+            - level
+            - score
+            - answers
+            - updatedAt
+      required:
+        - profile
+    ActionInput_wallet_suitability_update:
+      type: object
+      properties:
+        level:
+          type: string
+          enum:
+            - Conservador
+            - Moderado
+            - Arrojado
+          description: O nível na régua Conservador → Moderado → Arrojado.
+        score:
+          type: integer
+          minimum: 0
+          maximum: 100
+          description: Posição na régua de zero a cem; cinquenta é o meio, não uma nota.
+        answers:
+          type: array
+          items:
+            type: object
+            properties:
+              q:
+                type: string
+                minLength: 1
+                maxLength: 200
+              a:
+                type: string
+                minLength: 1
+                maxLength: 200
+            required:
+              - q
+              - a
+          minItems: 1
+          maxItems: 10
+          description: As perguntas e respostas do questionário que justificam o nível.
+      required:
+        - level
+        - score
+        - answers
+    ActionOutput_wallet_suitability_update:
+      type: object
+      properties:
+        level:
+          type: string
+          enum:
+            - Conservador
+            - Moderado
+            - Arrojado
+        score:
+          type: integer
+        answers:
+          type: array
+          items:
+            type: object
+            properties:
+              q:
+                type: string
+              a:
+                type: string
+            required:
+              - q
+              - a
+        updated_at:
+          type: string
+      required:
+        - level
+        - score
+        - answers
+        - updated_at
+    ActionInput_wallet_portfolio_create:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 60
+          description: Nome da carteira, até 60 caracteres, único no workspace.
+        visibility:
+          type: string
+          enum:
+            - private
+            - unlisted
+            - public
+          description: Publicação externa da carteira; default private.
+      required:
+        - name
+    ActionOutput_wallet_portfolio_create:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        ledger_assets:
+          type: integer
+          description: Linhas de ativo no ledger; zero numa carteira nova.
+        created_at:
+          type: string
+      required:
+        - id
+        - name
+        - ledger_assets
+        - created_at
+    ActionInput_wallet_portfolio_update:
+      type: object
+      properties:
+        portfolio_id:
+          type: string
+          minLength: 1
+          description: Id da carteira alvo.
+        name:
+          type: string
+          minLength: 1
+          maxLength: 60
+          description: Novo nome, único no workspace.
+        visibility:
+          type: string
+          enum:
+            - private
+            - unlisted
+            - public
+          description: Publicação externa da carteira.
+        exclude_from_consolidated:
+          type: boolean
+          description: true tira a carteira do patrimônio consolidado — é como uma
+            carteira de simulação se declara.
+      required:
+        - portfolio_id
+    ActionOutput_wallet_portfolio_update:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        visibility:
+          type: string
+        exclude_from_consolidated:
+          type: boolean
+      required:
+        - id
+    ActionInput_wallet_portfolio_delete:
+      type: object
+      properties:
+        portfolio_id:
+          type: string
+          minLength: 1
+          description: Id da carteira alvo.
+      required:
+        - portfolio_id
+    ActionOutput_wallet_portfolio_delete:
+      type: object
+      properties:
+        deleted:
+          type: boolean
+          const: true
+        id:
+          type: string
+      required:
+        - deleted
+        - id
+    ActionInput_wallet_asset_add:
+      type: object
+      properties:
+        portfolio_id:
+          type: string
+          minLength: 1
+          description: Id da carteira alvo.
+        entity_id:
+          type: string
+          minLength: 1
+          description: Id do objeto no grafo; dispensa asset_type e symbol.
+        asset_type:
+          type: string
+          minLength: 1
+          description: Classe do ativo (stock, fii, etf, bdr, index, tesouro, crypto,
+            option, renda_fixa, debenture, fund, us).
+        symbol:
+          type: string
+          minLength: 1
+          description: Código do ativo (ticker, nome do título do Tesouro ou CNPJ da
+            classe do fundo).
+      required:
+        - portfolio_id
+    ActionOutput_wallet_asset_add:
+      type: object
+      properties:
+        id:
+          type: string
+          description: Id da linha do ativo na carteira.
+        asset_type:
+          type: string
+        symbol:
+          type: string
+        entity_id:
+          type:
+            - string
+            - "null"
+          description: Objeto do grafo correspondente, quando conhecido.
+        added:
+          type: boolean
+          const: true
+      required:
+        - asset_type
+        - symbol
+        - entity_id
+        - added
+    ActionInput_wallet_asset_remove:
+      type: object
+      properties:
+        portfolio_id:
+          type: string
+          minLength: 1
+          description: Id da carteira alvo.
+        entity_id:
+          type: string
+          minLength: 1
+          description: Id do objeto no grafo; dispensa asset_type e symbol.
+        asset_type:
+          type: string
+          minLength: 1
+          description: Classe do ativo (stock, fii, etf, bdr, index, tesouro, crypto,
+            option, renda_fixa, debenture, fund, us).
+        symbol:
+          type: string
+          minLength: 1
+          description: Código do ativo (ticker, nome do título do Tesouro ou CNPJ da
+            classe do fundo).
+      required:
+        - portfolio_id
+    ActionOutput_wallet_asset_remove:
+      type: object
+      properties:
+        id:
+          type: string
+          description: Id da linha do ativo na carteira.
+        asset_type:
+          type: string
+        symbol:
+          type: string
+        entity_id:
+          type:
+            - string
+            - "null"
+          description: Objeto do grafo correspondente, quando conhecido.
+        removed:
+          type: boolean
+          const: true
+      required:
+        - asset_type
+        - symbol
+        - entity_id
+        - removed
+    ActionInput_wallet_asset_update:
+      type: object
+      properties:
+        portfolio_id:
+          type: string
+          minLength: 1
+          description: Id da carteira alvo.
+        entity_id:
+          type: string
+          minLength: 1
+          description: Id do objeto no grafo; dispensa asset_type e symbol.
+        asset_type:
+          type: string
+          minLength: 1
+          description: Classe do ativo (stock, fii, etf, bdr, index, tesouro, crypto,
+            option, renda_fixa, debenture, fund, us).
+        symbol:
+          type: string
+          minLength: 1
+          description: Código do ativo (ticker, nome do título do Tesouro ou CNPJ da
+            classe do fundo).
+        rf_indexer:
+          type: string
+          enum:
+            - cdi
+            - prefixado
+            - ipca
+            - none
+          description: Indexador contratado; none limpa a taxa gravada.
+        rf_rate:
+          type: number
+          exclusiveMinimum: 0
+          maximum: 1000
+          description: Taxa contratada (% do CDI, % a.a. prefixado ou spread sobre IPCA).
+            Exigida fora de none.
+      required:
+        - portfolio_id
+        - rf_indexer
+    ActionOutput_wallet_asset_update:
+      type: object
+      properties:
+        id:
+          type: string
+        asset_type:
+          type: string
+        symbol:
+          type: string
+        meta:
+          type: "null"
+          description: Metadados da posição depois da alteração.
+      required:
+        - id
+        - asset_type
+        - symbol
+    ActionInput_wallet_transaction_create:
+      type: object
+      properties:
+        portfolio_id:
+          type: string
+          minLength: 1
+          description: Id da carteira alvo.
+        entity_id:
+          type: string
+          minLength: 1
+          description: Id do objeto no grafo; dispensa asset_type e symbol.
+        asset_type:
+          type: string
+          minLength: 1
+          description: Classe do ativo (stock, fii, etf, bdr, index, tesouro, crypto,
+            option, renda_fixa, debenture, fund, us).
+        symbol:
+          type: string
+          minLength: 1
+          description: Código do ativo (ticker, nome do título do Tesouro ou CNPJ da
+            classe do fundo).
+        kind:
+          type: string
+          enum:
+            - buy
+            - sell
+            - split
+          description: buy e sell exigem quantity; split exige ratio.
+        trade_date:
+          type: string
+          description: Data da operação, ISO YYYY-MM-DD.
+        quantity:
+          type: number
+          exclusiveMinimum: 0
+          description: Quantidade negociada; obrigatória em buy e sell.
+        price:
+          type:
+            - number
+            - "null"
+          minimum: 0
+          description: Preço unitário na moeda do ativo; omitido quando o custo é
+            desconhecido.
+        fees:
+          type: number
+          minimum: 0
+          description: Custos da operação (corretagem, emolumentos).
+        ratio:
+          type: number
+          exclusiveMinimum: 0
+          description: Fator do split (2 = desdobramento 2:1; 0.5 = grupamento 1:2).
+        note:
+          type: string
+          description: Observação livre do lançamento.
+      required:
+        - portfolio_id
+        - kind
+        - trade_date
+    ActionOutput_wallet_transaction_create:
+      type: object
+      properties:
+        asset:
+          type: object
+          properties:
+            id:
+              type: string
+              description: Id da linha do ativo na carteira.
+            asset_type:
+              type: string
+            symbol:
+              type: string
+            entity_id:
+              type:
+                - string
+                - "null"
+              description: Objeto do grafo correspondente, quando conhecido.
+          required:
+            - asset_type
+            - symbol
+            - entity_id
+        transaction:
+          type: object
+          properties:
+            id:
+              type: string
+            kind:
+              type: string
+            trade_date:
+              type: string
+            quantity:
+              type: number
+            price:
+              type:
+                - number
+                - "null"
+            fees:
+              type: number
+            ratio:
+              type:
+                - number
+                - "null"
+            currency:
+              type: string
+            note:
+              type:
+                - string
+                - "null"
+            event_kind:
+              type:
+                - string
+                - "null"
+          required:
+            - id
+            - kind
+            - trade_date
+            - quantity
+            - price
+            - fees
+            - ratio
+            - currency
+            - note
+            - event_kind
+      required:
+        - asset
+        - transaction
+    ActionInput_wallet_transaction_update:
+      type: object
+      properties:
+        portfolio_id:
+          type: string
+          minLength: 1
+          description: Carteira do lançamento; opcional, porque o id da transação já a
+            identifica.
+        transaction_id:
+          type: string
+          minLength: 1
+          description: Id da transação a alterar.
+        kind:
+          type: string
+          enum:
+            - buy
+            - sell
+            - split
+        trade_date:
+          type: string
+          description: Nova data da operação, ISO YYYY-MM-DD.
+        quantity:
+          type: number
+          exclusiveMinimum: 0
+        price:
+          type:
+            - number
+            - "null"
+          minimum: 0
+          description: Preço unitário; null limpa o custo.
+        fees:
+          type: number
+          minimum: 0
+        ratio:
+          type:
+            - number
+            - "null"
+          exclusiveMinimum: 0
+          description: Fator do split; null limpa o campo.
+        note:
+          type:
+            - string
+            - "null"
+      required:
+        - transaction_id
+    ActionOutput_wallet_transaction_update:
+      type: object
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+        trade_date:
+          type: string
+        quantity:
+          type: number
+        price:
+          type:
+            - number
+            - "null"
+        fees:
+          type: number
+        ratio:
+          type:
+            - number
+            - "null"
+        currency:
+          type: string
+        note:
+          type:
+            - string
+            - "null"
+        event_kind:
+          type:
+            - string
+            - "null"
+      required:
+        - id
+        - kind
+        - trade_date
+        - quantity
+        - price
+        - fees
+        - ratio
+        - currency
+        - note
+        - event_kind
+    ActionInput_wallet_transaction_delete:
+      type: object
+      properties:
+        portfolio_id:
+          type: string
+          minLength: 1
+          description: Carteira do lançamento; opcional, porque o id da transação já a
+            identifica.
+        transaction_id:
+          type: string
+          minLength: 1
+          description: Id da transação a apagar.
+      required:
+        - transaction_id
+    ActionOutput_wallet_transaction_delete:
+      type: object
+      properties:
+        deleted:
+          type: boolean
+          const: true
+        id:
+          type: string
+      required:
+        - deleted
+        - id
+    ActionInput_wallet_import_create:
+      type: object
+      properties:
+        portfolio_id:
+          type: string
+          minLength: 1
+          description: Id da carteira alvo.
+        filename:
+          type: string
+          description: Nome do arquivo, para a trilha de auditoria.
+        content_base64:
+          type: string
+          minLength: 1
+          description: Conteúdo do arquivo em base64; até 8 MB decodificados.
+      required:
+        - portfolio_id
+        - content_base64
+    ActionOutput_wallet_import_create:
+      type: object
+      properties:
+        import_id:
+          type: string
+        source:
+          type: string
+          enum:
+            - negociacao
+            - movimentacao
+            - manual
+          description: Formato reconhecido no arquivo.
+        parsed:
+          type: integer
+        imported:
+          type: integer
+        duplicates_skipped:
+          type: integer
+        rows_ignored:
+          type: integer
+        cross_source_skipped:
+          type: integer
+          description: Operações puladas por já virem da outra planilha no mesmo período.
+        symbols:
+          type: integer
+        period:
+          type: object
+          properties:
+            from:
+              type:
+                - string
+                - "null"
+            to:
+              type:
+                - string
+                - "null"
+          required:
+            - from
+            - to
+        warnings:
+          type: array
+          items:
+            type: string
+        warnings_truncated:
+          type: integer
+        income:
+          type: object
+          properties:
+            dividend:
+              type: number
+            jcp:
+              type: number
+            rendimento:
+              type: number
+            total:
+              type: number
+          required:
+            - dividend
+            - jcp
+            - rendimento
+            - total
+        rf_suggestions:
+          type: array
+          items: {}
+          description: Taxas de renda fixa estimadas do arquivo, para o usuário confirmar.
+      required:
+        - import_id
+        - source
+        - parsed
+        - imported
+        - duplicates_skipped
+        - rows_ignored
+        - cross_source_skipped
+        - symbols
+        - period
+        - warnings
+    ActionInput_wallet_position_reconcile:
+      type: object
+      properties:
+        portfolio_id:
+          type: string
+          minLength: 1
+          description: Id da carteira alvo.
+        entity_id:
+          type: string
+          minLength: 1
+          description: Id do objeto no grafo; dispensa asset_type e symbol.
+        asset_type:
+          type: string
+          minLength: 1
+          description: Classe do ativo (stock, fii, etf, bdr, index, tesouro, crypto,
+            option, renda_fixa, debenture, fund, us).
+        symbol:
+          type: string
+          minLength: 1
+          description: Código do ativo (ticker, nome do título do Tesouro ou CNPJ da
+            classe do fundo).
+        target_qty:
+          type: number
+          minimum: 0
+          description: Quantidade declarada pela B3 na data.
+        as_of:
+          type: string
+          description: Data da declaração, ISO YYYY-MM-DD.
+      required:
+        - portfolio_id
+        - target_qty
+        - as_of
+    ActionOutput_wallet_position_reconcile:
+      type: object
+      properties:
+        ok:
+          type: boolean
+          const: true
+        delta:
+          type: number
+          description: Quantidade do ajuste gravado.
+        target_qty:
+          type: number
+        current_qty:
+          type: number
+          description: Posição calculada antes do ajuste.
+        noop:
+          type: boolean
+          description: true quando a posição já batia e nada foi gravado.
+      required:
+        - ok
+        - delta
+        - target_qty
+        - current_qty
+        - noop
+paths:
+  /v1/wallet/functions:
+    get:
+      responses:
+        "200":
+          description: Descritores ranqueados
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/CapabilityDescriptor"
+                  meta:
+                    type: object
+                    properties:
+                      next_cursor:
+                        type: "null"
+                      count:
+                        type: integer
+                      total:
+                        type: integer
+                      hint:
+                        type: string
+                        description: "Presente quando nada casou: por onde responder em vez de insistir
+                          na busca."
+                    required:
+                      - next_cursor
+                      - count
+                      - total
+                required:
+                  - data
+                  - meta
+        "409":
+          description: A credencial está vinculada a outro workspace
+            (`workspace_header_conflict`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        default:
+          description: Erro (RFC 9457 application/problem+json)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+      operationId: walletListFunctions
+      tags:
+        - Functions
+      parameters:
+        - in: query
+          name: query
+          schema:
+            type: string
+            description: Texto livre sobre id, título, descrição e critério.
+          description: "Texto livre: casa com id, título, descrição e critério."
+        - in: query
+          name: domain
+          schema:
+            type: string
+            description: "Recorta ao domínio (o primeiro segmento do id): market, funds,
+              credit, documents, events, macro, us, bonds, commodities,
+              minerals."
+          description: Recorta ao domínio.
+        - in: query
+          name: subject_kind
+          schema:
+            type: string
+            description: Só funções que aceitam este tipo de objeto.
+          description: Só capacidades que aceitam este tipo de sujeito.
+        - in: query
+          name: subject_mode
+          schema:
+            type: string
+            enum:
+              - object
+              - resource
+              - none
+            description: "`object` só as que exigem objeto do grafo; `resource` só as que
+              exigem recurso de módulo; `none` só as globais."
+          description: "`object` ou `resource` só as que exigem sujeito; `none` só as
+            globais."
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+            description: Candidatos a devolver (1–100, default 50).
+          description: Candidatos a devolver.
+      summary: Catálogo de Functions
+      description: "As leituras e cálculos que este módulo publica, como descritores
+        curtos: id, título, critério de uso, sujeito, scopes e a rota de
+        execução. O spec completo, com schemas, está em `GetFunction`."
+      x-domain: wallet
+      x-lifecycle: protocol
+  /v1/wallet/functions/{functionId}:
+    get:
+      responses:
+        "200":
+          description: Spec da Function
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FunctionDescriptor"
+        "409":
+          description: A credencial está vinculada a outro workspace
+            (`workspace_header_conflict`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        default:
+          description: Erro (RFC 9457 application/problem+json)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+      operationId: walletGetFunction
+      tags:
+        - Functions
+      parameters:
+        - in: path
+          name: functionId
+          schema:
+            type: string
+            description: Id qualificado da Function, como o catálogo publica
+              (`wallet.portfolio.consolidated`).
+          required: true
+          description: Id qualificado da Function, como o catálogo em `GET
+            {base}/functions` a publica.
+      summary: Spec de uma Function
+      description: "O contrato executável: sujeito aceito, `input_schema`,
+        `output_schema`, forma temporal e corte, paginação, autoridade e
+        estabilidade."
+      x-domain: wallet
+      x-lifecycle: protocol
+  /v1/wallet/functions/{functionId}/execute:
+    post:
+      responses:
+        "200":
+          description: Resultado da execução
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FunctionExecution"
+        "409":
+          description: A credencial está vinculada a outro workspace
+            (`workspace_header_conflict`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        default:
+          description: Erro (RFC 9457 application/problem+json)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+      operationId: walletExecuteFunction
+      tags:
+        - Functions
+      parameters:
+        - in: path
+          name: functionId
+          schema:
+            type: string
+            description: Id qualificado da Function, como o catálogo publica
+              (`wallet.portfolio.consolidated`).
+          required: true
+          description: Id qualificado da Function, como o catálogo em `GET
+            {base}/functions` a publica.
+      summary: Executa uma Function
+      description: "Executa a Function no sujeito informado (`entity_id` do recurso)
+        com o `input` do spec. `at` aplica o corte temporal no campo que o spec
+        declara. Recusas trazem `details.code`: `subject_required`,
+        `subject_not_found`, `temporal_cut_unsupported`, `invalid_input`,
+        `scope_missing`."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                subject:
+                  type: object
+                  properties:
+                    entity_id:
+                      type: string
+                      description: Id publicado do objeto (`pub_…`) ou do recurso do módulo.
+                    resolve:
+                      type: string
+                      description: "Texto para resolver quando não há id: ticker, CNPJ, ISIN, código
+                        ou nome."
+                    kind:
+                      type: string
+                      description: Estreita a resolução ao tipo.
+                    subkind:
+                      type: string
+                      description: "Recorta dentro do tipo: fii, fidc, debenture, bdr."
+                  description: "O sujeito da Function: `entity_id` ou `resolve` (com `kind`).
+                    Omita nas Functions sem sujeito."
+                input:
+                  type: object
+                  additionalProperties: {}
+                  description: Os parâmetros da função, conforme `input_schema`.
+                at:
+                  type: string
+                  description: Corte temporal ISO (AAAA-MM-DD); recusado quando a função só
+                    responde o vigente.
+                series:
+                  type: string
+                  description: Papel escolhido quando o grão é por papel e o sujeito tem vários.
+      x-domain: wallet
+      x-lifecycle: protocol
+  /v1/wallet/actions:
+    get:
+      responses:
+        "200":
+          description: Descritores
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/CapabilityDescriptor"
+                  meta:
+                    type: object
+                    properties:
+                      next_cursor:
+                        type: "null"
+                      count:
+                        type: integer
+                    required:
+                      - next_cursor
+                      - count
+                required:
+                  - data
+                  - meta
+        "409":
+          description: A credencial está vinculada a outro workspace
+            (`workspace_header_conflict`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        default:
+          description: Erro (RFC 9457 application/problem+json)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+      operationId: walletListActions
+      tags:
+        - Actions
+      parameters:
+        - in: query
+          name: query
+          schema:
+            type: string
+            description: "Texto livre: casa com id, título e descrição da Action."
+          description: "Texto livre: casa com id, título, descrição e critério."
+      summary: Catálogo de Actions
+      description: "As escritas que este módulo publica, como descritores curtos: id,
+        efeito, recurso, scopes, confirmação exigida e a rota de execução.
+        `query` casa com id, título e descrição."
+      x-domain: wallet
+      x-lifecycle: protocol
+  /v1/wallet/actions/{actionId}:
+    get:
+      responses:
+        "200":
+          description: Spec da Action
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActionDescriptor"
+        "409":
+          description: A credencial está vinculada a outro workspace
+            (`workspace_header_conflict`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        default:
+          description: Erro (RFC 9457 application/problem+json)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+      operationId: walletGetAction
+      tags:
+        - Actions
+      parameters:
+        - in: path
+          name: actionId
+          schema:
+            type: string
+            description: Id qualificado da Action, como o catálogo publica
+              (`wallet.portfolio.create`).
+          required: true
+          description: Id qualificado da Action, como o catálogo em `GET {base}/actions` a
+            publica.
+      summary: Spec de uma Action
+      description: "O contrato executável: `input_schema`, `output_schema`,
+        confirmação, idempotência, efeitos e evento de auditoria."
+      x-domain: wallet
+      x-lifecycle: protocol
+  /v1/wallet/actions/{actionId}/preview:
+    post:
+      responses:
+        "200":
+          description: Prévia
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActionPreview"
+        "409":
+          description: A credencial está vinculada a outro workspace
+            (`workspace_header_conflict`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        default:
+          description: Erro (RFC 9457 application/problem+json)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+      operationId: walletPreviewAction
+      tags:
+        - Actions
+      parameters:
+        - in: path
+          name: actionId
+          schema:
+            type: string
+            description: Id qualificado da Action, como o catálogo publica
+              (`wallet.portfolio.create`).
+          required: true
+          description: Id qualificado da Action, como o catálogo em `GET {base}/actions` a
+            publica.
+      summary: Pré-visualiza uma Action
+      description: "O efeito que `execute` teria com este input — alvo como está,
+        mudanças e avisos — sem executar. Só para Actions com `preview: true`."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                input:
+                  type: object
+                  additionalProperties: {}
+                  default: {}
+                  description: Os parâmetros da Action, conforme `input_schema`.
+      x-domain: wallet
+      x-lifecycle: protocol
+  /v1/wallet/actions/{actionId}/execute:
+    post:
+      responses:
+        "200":
+          description: Resultado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActionExecution"
+        "409":
+          description: A credencial está vinculada a outro workspace
+            (`workspace_header_conflict`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        default:
+          description: Erro (RFC 9457 application/problem+json)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+      operationId: walletExecuteAction
+      tags:
+        - Actions
+      parameters:
+        - in: path
+          name: actionId
+          schema:
+            type: string
+            description: Id qualificado da Action, como o catálogo publica
+              (`wallet.portfolio.create`).
+          required: true
+          description: Id qualificado da Action, como o catálogo em `GET {base}/actions` a
+            publica.
+      summary: Executa uma Action
+      description: "Executa a escrita. Action com `confirmation: required` exige
+        `confirmed: true`; `conditional` exige quando a prévia traz avisos — a
+        recusa 409 `confirmation_required` traz a prévia em `details`. Com
+        `idempotency_key`, a mesma chave e o mesmo input repetem a primeira
+        resposta (`replayed: true`); a mesma chave com outro input responde 409
+        `idempotency_conflict`."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                input:
+                  type: object
+                  additionalProperties: {}
+                  default: {}
+                  description: Os parâmetros da Action, conforme `input_schema`.
+                confirmed:
+                  type: boolean
+                  description: Obrigatório `true` quando a Action exige confirmação.
+                idempotency_key:
+                  type: string
+                  minLength: 8
+                  maxLength: 128
+                  description: Chave do chamador; a mesma chave com o mesmo input repete a
+                    primeira resposta.
+      x-domain: wallet
+      x-lifecycle: protocol
+x-functions:
+  - id: wallet.portfolios.list
+    module: databolsa.wallet
+    domain: wallet
+    title: Carteiras do workspace
+    subject:
+      mode: none
+    lifecycle: default
+    stability: stable
+    host: module
+    temporal:
+      shape: snapshot
+      cut: null
+    pagination: none
+    scopes:
+      - wallet.portfolios.read
+    input:
+      $ref: "#/components/schemas/FunctionInput_wallet_portfolios_list"
+    output:
+      $ref: "#/components/schemas/FunctionOutput_wallet_portfolios_list"
+  - id: wallet.portfolio.get
+    module: databolsa.wallet
+    domain: wallet
+    title: Detalhe da carteira
+    subject:
+      mode: resource
+      type: wallet.portfolio
+    lifecycle: default
+    stability: stable
+    host: module
+    temporal:
+      shape: snapshot
+      cut: null
+    pagination: none
+    scopes:
+      - wallet.portfolios.read
+    input:
+      $ref: "#/components/schemas/FunctionInput_wallet_portfolio_get"
+    output:
+      $ref: "#/components/schemas/FunctionOutput_wallet_portfolio_get"
+  - id: wallet.portfolio.history
+    module: databolsa.wallet
+    domain: wallet
+    title: Histórico mensal da carteira
+    subject:
+      mode: resource
+      type: wallet.portfolio
+    lifecycle: default
+    stability: stable
+    host: module
+    temporal:
+      shape: series
+      cut: null
+    pagination: none
+    scopes:
+      - wallet.portfolios.read
+    input:
+      $ref: "#/components/schemas/FunctionInput_wallet_portfolio_history"
+    output:
+      $ref: "#/components/schemas/FunctionOutput_wallet_portfolio_history"
+  - id: wallet.portfolio.xray
+    module: databolsa.wallet
+    domain: wallet
+    title: Raio-X de concentração
+    subject:
+      mode: resource
+      type: wallet.portfolio
+    lifecycle: default
+    stability: stable
+    host: module
+    temporal:
+      shape: snapshot
+      cut: null
+    pagination: none
+    scopes:
+      - wallet.portfolios.read
+    input:
+      $ref: "#/components/schemas/FunctionInput_wallet_portfolio_xray"
+    output:
+      $ref: "#/components/schemas/FunctionOutput_wallet_portfolio_xray"
+  - id: wallet.portfolio.costs
+    module: databolsa.wallet
+    domain: wallet
+    title: Raio-X de custos recorrentes
+    subject:
+      mode: resource
+      type: wallet.portfolio
+    lifecycle: default
+    stability: stable
+    host: module
+    temporal:
+      shape: snapshot
+      cut: null
+    pagination: none
+    scopes:
+      - wallet.portfolios.read
+    input:
+      $ref: "#/components/schemas/FunctionInput_wallet_portfolio_costs"
+    output:
+      $ref: "#/components/schemas/FunctionOutput_wallet_portfolio_costs"
+  - id: wallet.portfolio.look_through
+    module: databolsa.wallet
+    domain: wallet
+    title: Exposição efetiva
+    subject:
+      mode: resource
+      type: wallet.portfolio
+    lifecycle: default
+    stability: stable
+    host: module
+    temporal:
+      shape: snapshot
+      cut: null
+    pagination: none
+    scopes:
+      - wallet.portfolios.read
+    input:
+      $ref: "#/components/schemas/FunctionInput_wallet_portfolio_look_through"
+    output:
+      $ref: "#/components/schemas/FunctionOutput_wallet_portfolio_look_through"
+  - id: wallet.portfolio.transactions
+    module: databolsa.wallet
+    domain: wallet
+    title: Ledger de um ativo
+    subject:
+      mode: resource
+      type: wallet.portfolio
+    lifecycle: default
+    stability: stable
+    host: module
+    temporal:
+      shape: event
+      cut: null
+    pagination: none
+    scopes:
+      - wallet.portfolios.read
+    input:
+      $ref: "#/components/schemas/FunctionInput_wallet_portfolio_transactions"
+    output:
+      $ref: "#/components/schemas/FunctionOutput_wallet_portfolio_transactions"
+  - id: wallet.portfolio.imports
+    module: databolsa.wallet
+    domain: wallet
+    title: Imports da carteira
+    subject:
+      mode: resource
+      type: wallet.portfolio
+    lifecycle: default
+    stability: stable
+    host: module
+    temporal:
+      shape: event
+      cut: null
+    pagination: none
+    scopes:
+      - wallet.portfolios.read
+    input:
+      $ref: "#/components/schemas/FunctionInput_wallet_portfolio_imports"
+    output:
+      $ref: "#/components/schemas/FunctionOutput_wallet_portfolio_imports"
+  - id: wallet.portfolio.import_rows
+    module: databolsa.wallet
+    domain: wallet
+    title: Linhas de um import
+    subject:
+      mode: resource
+      type: wallet.portfolio
+    lifecycle: default
+    stability: stable
+    host: module
+    temporal:
+      shape: static
+      cut: null
+    pagination: cursor
+    scopes:
+      - wallet.portfolios.read
+    input:
+      $ref: "#/components/schemas/FunctionInput_wallet_portfolio_import_rows"
+    output:
+      $ref: "#/components/schemas/FunctionOutput_wallet_portfolio_import_rows"
+  - id: wallet.import_template.get
+    module: databolsa.wallet
+    domain: wallet
+    title: Template de importação manual
+    subject:
+      mode: none
+    lifecycle: default
+    stability: stable
+    host: module
+    temporal:
+      shape: static
+      cut: null
+    pagination: none
+    scopes:
+      - wallet.portfolios.read
+    input:
+      $ref: "#/components/schemas/FunctionInput_wallet_import_template_get"
+    output:
+      $ref: "#/components/schemas/FunctionOutput_wallet_import_template_get"
+  - id: wallet.consolidated.get
+    module: databolsa.wallet
+    domain: wallet
+    title: Patrimônio consolidado
+    subject:
+      mode: none
+    lifecycle: default
+    stability: stable
+    host: module
+    temporal:
+      shape: snapshot
+      cut: null
+    pagination: none
+    scopes:
+      - wallet.portfolios.read
+    input:
+      $ref: "#/components/schemas/FunctionInput_wallet_consolidated_get"
+    output:
+      $ref: "#/components/schemas/FunctionOutput_wallet_consolidated_get"
+  - id: wallet.consolidated.history
+    module: databolsa.wallet
+    domain: wallet
+    title: Histórico mensal consolidado
+    subject:
+      mode: none
+    lifecycle: default
+    stability: stable
+    host: module
+    temporal:
+      shape: series
+      cut: null
+    pagination: none
+    scopes:
+      - wallet.portfolios.read
+    input:
+      $ref: "#/components/schemas/FunctionInput_wallet_consolidated_history"
+    output:
+      $ref: "#/components/schemas/FunctionOutput_wallet_consolidated_history"
+  - id: wallet.suitability.get
+    module: databolsa.wallet
+    domain: wallet
+    title: Perfil de investidor
+    subject:
+      mode: none
+    lifecycle: default
+    stability: stable
+    host: module
+    temporal:
+      shape: snapshot
+      cut: null
+    pagination: none
+    scopes:
+      - wallet.suitability.read
+    input:
+      $ref: "#/components/schemas/FunctionInput_wallet_suitability_get"
+    output:
+      $ref: "#/components/schemas/FunctionOutput_wallet_suitability_get"
+x-actions:
+  - id: wallet.suitability.update
+    module: databolsa.wallet
+    domain: wallet
+    title: Definir perfil de investidor
+    resource:
+      type: wallet.suitability
+    scopes:
+      - wallet.suitability.write
+    confirmation: conditional
+    idempotency: natural
+    lifecycle: default
+    audit_event: wallet.suitability.updated
+    input:
+      $ref: "#/components/schemas/ActionInput_wallet_suitability_update"
+    output:
+      $ref: "#/components/schemas/ActionOutput_wallet_suitability_update"
+  - id: wallet.portfolio.create
+    module: databolsa.wallet
+    domain: wallet
+    title: Criar carteira
+    resource:
+      type: wallet.portfolio
+    scopes:
+      - wallet.portfolios.write
+    confirmation: conditional
+    idempotency: key
+    lifecycle: default
+    audit_event: wallet.portfolio.create
+    input:
+      $ref: "#/components/schemas/ActionInput_wallet_portfolio_create"
+    output:
+      $ref: "#/components/schemas/ActionOutput_wallet_portfolio_create"
+  - id: wallet.portfolio.update
+    module: databolsa.wallet
+    domain: wallet
+    title: Editar carteira
+    resource:
+      type: wallet.portfolio
+    scopes:
+      - wallet.portfolios.write
+    confirmation: conditional
+    idempotency: natural
+    lifecycle: default
+    audit_event: wallet.portfolio.update
+    input:
+      $ref: "#/components/schemas/ActionInput_wallet_portfolio_update"
+    output:
+      $ref: "#/components/schemas/ActionOutput_wallet_portfolio_update"
+  - id: wallet.portfolio.delete
+    module: databolsa.wallet
+    domain: wallet
+    title: Apagar carteira
+    resource:
+      type: wallet.portfolio
+    scopes:
+      - wallet.portfolios.write
+    confirmation: required
+    idempotency: natural
+    lifecycle: default
+    audit_event: wallet.portfolio.delete
+    input:
+      $ref: "#/components/schemas/ActionInput_wallet_portfolio_delete"
+    output:
+      $ref: "#/components/schemas/ActionOutput_wallet_portfolio_delete"
+  - id: wallet.asset.add
+    module: databolsa.wallet
+    domain: wallet
+    title: Adicionar ativo à carteira
+    resource:
+      type: wallet.portfolio_asset
+    scopes:
+      - wallet.portfolios.write
+    confirmation: conditional
+    idempotency: key
+    lifecycle: default
+    audit_event: wallet.asset.add
+    input:
+      $ref: "#/components/schemas/ActionInput_wallet_asset_add"
+    output:
+      $ref: "#/components/schemas/ActionOutput_wallet_asset_add"
+  - id: wallet.asset.remove
+    module: databolsa.wallet
+    domain: wallet
+    title: Remover ativo da carteira
+    resource:
+      type: wallet.portfolio_asset
+    scopes:
+      - wallet.portfolios.write
+    confirmation: required
+    idempotency: natural
+    lifecycle: default
+    audit_event: wallet.asset.remove
+    input:
+      $ref: "#/components/schemas/ActionInput_wallet_asset_remove"
+    output:
+      $ref: "#/components/schemas/ActionOutput_wallet_asset_remove"
+  - id: wallet.asset.update
+    module: databolsa.wallet
+    domain: wallet
+    title: Definir a taxa contratada do ativo
+    resource:
+      type: wallet.portfolio_asset
+    scopes:
+      - wallet.portfolios.write
+    confirmation: conditional
+    idempotency: natural
+    lifecycle: default
+    audit_event: wallet.asset.update
+    input:
+      $ref: "#/components/schemas/ActionInput_wallet_asset_update"
+    output:
+      $ref: "#/components/schemas/ActionOutput_wallet_asset_update"
+  - id: wallet.transaction.create
+    module: databolsa.wallet
+    domain: wallet
+    title: Lançar transação
+    resource:
+      type: wallet.portfolio_transaction
+    scopes:
+      - wallet.portfolios.write
+      - wallet.transactions.write
+    confirmation: required
+    idempotency: key
+    lifecycle: default
+    audit_event: wallet.transaction.create
+    input:
+      $ref: "#/components/schemas/ActionInput_wallet_transaction_create"
+    output:
+      $ref: "#/components/schemas/ActionOutput_wallet_transaction_create"
+  - id: wallet.transaction.update
+    module: databolsa.wallet
+    domain: wallet
+    title: Editar transação
+    resource:
+      type: wallet.portfolio_transaction
+    scopes:
+      - wallet.transactions.write
+    confirmation: required
+    idempotency: natural
+    lifecycle: default
+    audit_event: wallet.transaction.update
+    input:
+      $ref: "#/components/schemas/ActionInput_wallet_transaction_update"
+    output:
+      $ref: "#/components/schemas/ActionOutput_wallet_transaction_update"
+  - id: wallet.transaction.delete
+    module: databolsa.wallet
+    domain: wallet
+    title: Apagar transação
+    resource:
+      type: wallet.portfolio_transaction
+    scopes:
+      - wallet.transactions.write
+    confirmation: required
+    idempotency: natural
+    lifecycle: default
+    audit_event: wallet.transaction.delete
+    input:
+      $ref: "#/components/schemas/ActionInput_wallet_transaction_delete"
+    output:
+      $ref: "#/components/schemas/ActionOutput_wallet_transaction_delete"
+  - id: wallet.import.create
+    module: databolsa.wallet
+    domain: wallet
+    title: Importar planilha para a carteira
+    resource:
+      type: wallet.portfolio_import
+    scopes:
+      - wallet.import.write
+    confirmation: required
+    idempotency: key
+    lifecycle: default
+    audit_event: wallet.import.create
+    input:
+      $ref: "#/components/schemas/ActionInput_wallet_import_create"
+    output:
+      $ref: "#/components/schemas/ActionOutput_wallet_import_create"
+  - id: wallet.position.reconcile
+    module: databolsa.wallet
+    domain: wallet
+    title: Reconciliar posição à quantidade declarada
+    resource:
+      type: wallet.portfolio_asset
+    scopes:
+      - wallet.transactions.write
+    confirmation: required
+    idempotency: natural
+    lifecycle: default
+    audit_event: wallet.position.reconcile
+    input:
+      $ref: "#/components/schemas/ActionInput_wallet_position_reconcile"
+    output:
+      $ref: "#/components/schemas/ActionOutput_wallet_position_reconcile"
+x-profiles:
+  default:
+    description: "A superfície INICIAL de Wallet: o catálogo, o spec e a execução de
+      Functions (leituras) e Actions (escritas) — sete tools que alcançam tudo o
+      que o módulo faz: descubra pelo catálogo, leia o spec e execute pelo id."
+    domains:
+      - wallet
+    lifecycles:
+      - protocol
+  full:
+    description: Todo o contrato de Wallet. Igual ao `default` quando o módulo só
+      publica o protocolo.
+    domains:
+      - wallet

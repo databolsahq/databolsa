@@ -1,0 +1,3925 @@
+openapi: 3.1.0
+info:
+  title: DataBolsa Advisor API
+  description: >-
+    Camada organizacional do DataBolsa para escritórios de assessoria,
+    consultorias e wealth managers:
+
+    organizações, membros e papéis, clientes e famílias, assessor responsável,
+    carteiras por cliente,
+
+    taxas e trilha de auditoria.
+
+
+    Convenções:
+
+    - Autenticação pela credencial pessoal do membro: sessão do portal, chave
+    pessoal ou token OAuth do conector.
+
+    - Todo recurso vive dentro de uma organização; recurso fora do seu escopo
+    responde 404.
+
+    - Licença vencida responde 402 (`code: license_required`) nas escritas;
+    leituras seguem abertas.
+
+    - Erros seguem RFC 9457 (`application/problem+json`).
+
+    - Toda escrita entra na trilha de auditoria da organização.
+  version: 4.2.0
+  contact:
+    name: DataBolsa
+servers:
+  - url: https://api.databolsa.com
+    description: Produção
+security:
+  - bearerApiKey: []
+components:
+  securitySchemes:
+    bearerApiKey:
+      type: http
+      scheme: bearer
+  schemas:
+    CapabilityDescriptor:
+      type: object
+      properties:
+        id:
+          type: string
+          description: "Id qualificado e estável: `market.indicators.latest`,
+            `wallet.portfolio.create`, `getObjectFacts`."
+        type:
+          type: string
+          enum:
+            - primitive
+            - function
+            - action
+            - system
+          description: "`primitive` é uma operação de Objects (a álgebra do grafo);
+            `function` é cálculo ou composição executável por `POST
+            /v1/functions/{id}/execute`; `action` é escrita de um módulo, com
+            preview e confirmação; `system` é saúde, catálogo e resolução de
+            capacidades."
+        module:
+          type: string
+          description: "Módulo responsável: `core` ou o id da extensão
+            (`databolsa.wallet`)."
+        domain:
+          type: string
+          description: "O assunto: o primeiro segmento do id (`market`, `credit`,
+            `wallet`) ou, nas primitivas, o grupo (`objects`, `system`)."
+        title:
+          type: string
+        description:
+          type: string
+          description: O que a capacidade devolve ou faz, em uma ou duas frases.
+        criterio:
+          type: string
+          description: Quando escolher esta capacidade em vez das primitivas de Objects.
+        subject:
+          oneOf:
+            - type: object
+              properties:
+                mode:
+                  type: string
+                  const: object
+                kinds:
+                  type: array
+                  items:
+                    type: string
+                    enum:
+                      - company
+                      - equity_security
+                      - fund
+                      - service_provider
+                      - instrument
+                      - index
+                      - crypto_asset
+                      - commodity
+                      - country
+                      - indicator
+                      - data_series
+                      - offering
+                      - fund_share_class
+                      - market_event
+                      - role
+                      - sector
+                      - securitization
+                      - norm
+                      - person
+                    description: Tipo canônico do objeto. `equity_security` é o papel, separado de
+                      `company`; `securitization` é a emissão, separada da série
+                      negociável (`instrument`); e `fund_share_class` é a
+                      subclasse, separada da classe com CNPJ (`fund`).
+                      `indicator` representa o conceito medido, enquanto
+                      `data_series` representa uma publicação ou cálculo
+                      específico. `offering`, `market_event` e `norm` são
+                      objetos porque possuem identidade, atributos e relações
+                      próprias. `person` é a pessoa física nomeada em papel
+                      regulado (administrador, conselheiro, acionista
+                      relevante), chaveada por `person_key`, um hash
+                      irreversível; o documento nunca é publicado.
+                  minItems: 1
+                  description: Tipos de objeto que a capacidade aceita como sujeito.
+                subkinds:
+                  type: array
+                  items:
+                    type: string
+                  description: "Quando só um subtipo tem a capacidade (ex.: `fidc`)."
+                grain:
+                  type: string
+                  enum:
+                    - object
+                    - paper
+                  description: "O TETO do grão: `paper` diz que algum tipo responde por papel e
+                    pode exigir `series` (uma companhia com dois papéis); no
+                    próprio papel o mesmo capítulo é de objeto."
+              required:
+                - mode
+                - kinds
+                - grain
+            - type: object
+              properties:
+                mode:
+                  type: string
+                  const: none
+              required:
+                - mode
+            - type: object
+              properties:
+                mode:
+                  type: string
+                  const: resource
+                type:
+                  type: string
+                  description: "Tipo do recurso do módulo que a Action altera (ex.:
+                    `wallet.portfolio`)."
+              required:
+                - mode
+                - type
+        lifecycle:
+          type: string
+          enum:
+            - default
+            - preview
+            - deprecated
+        stability:
+          type: string
+          enum:
+            - stable
+            - preview
+        scopes:
+          type: array
+          items:
+            type: string
+          description: Scopes que a credencial precisa carregar.
+        confirmation:
+          type: string
+          enum:
+            - required
+            - conditional
+            - none
+        execute:
+          type: object
+          properties:
+            method:
+              type: string
+              enum:
+                - GET
+                - POST
+            path:
+              type: string
+          required:
+            - method
+            - path
+          description: Rota de execução (Functions e Actions) ou de leitura (primitivas).
+        describe:
+          type: string
+          description: Rota que devolve o spec completo, com schemas.
+        legacy_operation:
+          type: string
+          description: Operação do contrato que ainda serve o mesmo, enquanto a migração
+            não fecha.
+      required:
+        - id
+        - type
+        - module
+        - domain
+        - title
+        - description
+        - subject
+        - lifecycle
+        - stability
+        - scopes
+        - describe
+    Problem:
+      type: object
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        details:
+          type: object
+          additionalProperties: {}
+          description: O erro em forma LEGÍVEL POR PROGRAMA (membro de extensão do RFC
+            9457). `detail` é a frase humana e pode mudar; o que um cliente
+            precisa decidir por ele mora aqui — `code` (`not_found`, `split`,
+            `budget_exceeded`…), `successors` num 409 de cisão, os números
+            recebidos e os tetos num 422 de orçamento.
+      required:
+        - type
+        - title
+        - status
+    ActionDescriptor:
+      type: object
+      properties:
+        id:
+          type: string
+          description: "Id qualificado e estável: `market.indicators.latest`,
+            `wallet.portfolio.create`, `getObjectFacts`."
+        type:
+          type: string
+          const: action
+        module:
+          type: string
+          description: "Módulo responsável: `core` ou o id da extensão
+            (`databolsa.wallet`)."
+        domain:
+          type: string
+          description: "O assunto: o primeiro segmento do id (`market`, `credit`,
+            `wallet`) ou, nas primitivas, o grupo (`objects`, `system`)."
+        title:
+          type: string
+        description:
+          type: string
+          description: O que a capacidade devolve ou faz, em uma ou duas frases.
+        criterio:
+          type: string
+          description: Quando escolher esta capacidade em vez das primitivas de Objects.
+        subject:
+          oneOf:
+            - type: object
+              properties:
+                mode:
+                  type: string
+                  const: object
+                kinds:
+                  type: array
+                  items:
+                    type: string
+                    enum:
+                      - company
+                      - equity_security
+                      - fund
+                      - service_provider
+                      - instrument
+                      - index
+                      - crypto_asset
+                      - commodity
+                      - country
+                      - indicator
+                      - data_series
+                      - offering
+                      - fund_share_class
+                      - market_event
+                      - role
+                      - sector
+                      - securitization
+                      - norm
+                      - person
+                    description: Tipo canônico do objeto. `equity_security` é o papel, separado de
+                      `company`; `securitization` é a emissão, separada da série
+                      negociável (`instrument`); e `fund_share_class` é a
+                      subclasse, separada da classe com CNPJ (`fund`).
+                      `indicator` representa o conceito medido, enquanto
+                      `data_series` representa uma publicação ou cálculo
+                      específico. `offering`, `market_event` e `norm` são
+                      objetos porque possuem identidade, atributos e relações
+                      próprias. `person` é a pessoa física nomeada em papel
+                      regulado (administrador, conselheiro, acionista
+                      relevante), chaveada por `person_key`, um hash
+                      irreversível; o documento nunca é publicado.
+                  minItems: 1
+                  description: Tipos de objeto que a capacidade aceita como sujeito.
+                subkinds:
+                  type: array
+                  items:
+                    type: string
+                  description: "Quando só um subtipo tem a capacidade (ex.: `fidc`)."
+                grain:
+                  type: string
+                  enum:
+                    - object
+                    - paper
+                  description: "O TETO do grão: `paper` diz que algum tipo responde por papel e
+                    pode exigir `series` (uma companhia com dois papéis); no
+                    próprio papel o mesmo capítulo é de objeto."
+              required:
+                - mode
+                - kinds
+                - grain
+            - type: object
+              properties:
+                mode:
+                  type: string
+                  const: none
+              required:
+                - mode
+            - type: object
+              properties:
+                mode:
+                  type: string
+                  const: resource
+                type:
+                  type: string
+                  description: "Tipo do recurso do módulo que a Action altera (ex.:
+                    `wallet.portfolio`)."
+              required:
+                - mode
+                - type
+        lifecycle:
+          type: string
+          enum:
+            - default
+            - preview
+            - deprecated
+        stability:
+          type: string
+          enum:
+            - stable
+            - preview
+        scopes:
+          type: array
+          items:
+            type: string
+          description: Scopes que a credencial precisa carregar.
+        confirmation:
+          type: string
+          enum:
+            - required
+            - conditional
+            - none
+          description: "`required` exige `confirmed: true` no execute; `conditional` exige
+            quando o preview traz `warnings`; `none` executa direto."
+        execute:
+          type: object
+          properties:
+            method:
+              type: string
+              enum:
+                - GET
+                - POST
+            path:
+              type: string
+          required:
+            - method
+            - path
+          description: Rota de execução (Functions e Actions) ou de leitura (primitivas).
+        describe:
+          type: string
+          description: Rota que devolve o spec completo, com schemas.
+        legacy_operation:
+          type: string
+          description: Operação do contrato que ainda serve o mesmo, enquanto a migração
+            não fecha.
+        version:
+          type: number
+          const: 1
+        preview:
+          type: boolean
+          description: Se `POST …/preview` existe para esta Action.
+        idempotency:
+          type: string
+          enum:
+            - key
+            - natural
+          description: "`key` aceita `idempotency_key` e repete a resposta da primeira
+            execução; `natural` já é idempotente pelo próprio efeito."
+        effects:
+          type: array
+          items:
+            type: string
+          description: Efeitos colaterais, um por frase.
+        audit_event:
+          type: string
+        input_schema:
+          type: object
+          additionalProperties: {}
+        output_schema:
+          type: object
+          additionalProperties: {}
+        preview_path:
+          type:
+            - string
+            - "null"
+      required:
+        - id
+        - type
+        - module
+        - domain
+        - title
+        - description
+        - subject
+        - lifecycle
+        - stability
+        - scopes
+        - confirmation
+        - describe
+        - version
+        - preview
+        - idempotency
+        - effects
+        - audit_event
+        - input_schema
+        - output_schema
+        - preview_path
+    ActionPreview:
+      type: object
+      properties:
+        action:
+          type: string
+        summary:
+          type: string
+          description: O efeito em uma frase, para mostrar a quem confirma.
+        effects:
+          type: array
+          items:
+            type: string
+        target:
+          description: O recurso que seria alterado, como está hoje.
+        changes:
+          description: O que mudaria, no formato do módulo.
+        warnings:
+          type: array
+          items:
+            type: string
+          default: []
+        requires_confirmation:
+          type: boolean
+      required:
+        - action
+        - summary
+        - effects
+        - warnings
+        - requires_confirmation
+    ActionExecution:
+      type: object
+      properties:
+        action:
+          type: string
+        result: {}
+        replayed:
+          type: boolean
+          description: true quando a resposta veio da primeira execução com a mesma
+            `idempotency_key`.
+        audit_event:
+          type: string
+      required:
+        - action
+        - replayed
+        - audit_event
+    FunctionDescriptor:
+      type: object
+      properties:
+        id:
+          type: string
+          description: "Id qualificado e estável: `market.indicators.latest`,
+            `wallet.portfolio.create`, `getObjectFacts`."
+        type:
+          type: string
+          const: function
+        module:
+          type: string
+          description: "Módulo responsável: `core` ou o id da extensão
+            (`databolsa.wallet`)."
+        domain:
+          type: string
+          description: "O assunto: o primeiro segmento do id (`market`, `credit`,
+            `wallet`) ou, nas primitivas, o grupo (`objects`, `system`)."
+        title:
+          type: string
+        description:
+          type: string
+          description: O que a capacidade devolve ou faz, em uma ou duas frases.
+        criterio:
+          type: string
+          description: Quando escolher esta capacidade em vez das primitivas de Objects.
+        subject:
+          oneOf:
+            - type: object
+              properties:
+                mode:
+                  type: string
+                  const: object
+                kinds:
+                  type: array
+                  items:
+                    type: string
+                    enum:
+                      - company
+                      - equity_security
+                      - fund
+                      - service_provider
+                      - instrument
+                      - index
+                      - crypto_asset
+                      - commodity
+                      - country
+                      - indicator
+                      - data_series
+                      - offering
+                      - fund_share_class
+                      - market_event
+                      - role
+                      - sector
+                      - securitization
+                      - norm
+                      - person
+                    description: Tipo canônico do objeto. `equity_security` é o papel, separado de
+                      `company`; `securitization` é a emissão, separada da série
+                      negociável (`instrument`); e `fund_share_class` é a
+                      subclasse, separada da classe com CNPJ (`fund`).
+                      `indicator` representa o conceito medido, enquanto
+                      `data_series` representa uma publicação ou cálculo
+                      específico. `offering`, `market_event` e `norm` são
+                      objetos porque possuem identidade, atributos e relações
+                      próprias. `person` é a pessoa física nomeada em papel
+                      regulado (administrador, conselheiro, acionista
+                      relevante), chaveada por `person_key`, um hash
+                      irreversível; o documento nunca é publicado.
+                  minItems: 1
+                  description: Tipos de objeto que a capacidade aceita como sujeito.
+                subkinds:
+                  type: array
+                  items:
+                    type: string
+                  description: "Quando só um subtipo tem a capacidade (ex.: `fidc`)."
+                grain:
+                  type: string
+                  enum:
+                    - object
+                    - paper
+                  description: "O TETO do grão: `paper` diz que algum tipo responde por papel e
+                    pode exigir `series` (uma companhia com dois papéis); no
+                    próprio papel o mesmo capítulo é de objeto."
+              required:
+                - mode
+                - kinds
+                - grain
+            - type: object
+              properties:
+                mode:
+                  type: string
+                  const: none
+              required:
+                - mode
+            - type: object
+              properties:
+                mode:
+                  type: string
+                  const: resource
+                type:
+                  type: string
+                  description: "Tipo do recurso do módulo que a Action altera (ex.:
+                    `wallet.portfolio`)."
+              required:
+                - mode
+                - type
+        lifecycle:
+          type: string
+          enum:
+            - default
+            - preview
+            - deprecated
+        stability:
+          type: string
+          enum:
+            - stable
+            - preview
+        scopes:
+          type: array
+          items:
+            type: string
+          description: Scopes que a credencial precisa carregar.
+        execute:
+          type: object
+          properties:
+            method:
+              type: string
+              enum:
+                - GET
+                - POST
+            path:
+              type: string
+          required:
+            - method
+            - path
+          description: Rota de execução (Functions e Actions) ou de leitura (primitivas).
+        describe:
+          type: string
+          description: Rota que devolve o spec completo, com schemas.
+        legacy_operation:
+          type: string
+          description: Operação do contrato que ainda serve o mesmo, enquanto a migração
+            não fecha.
+        version:
+          type: number
+          const: 1
+        temporal:
+          type: object
+          properties:
+            shape:
+              type: string
+              enum:
+                - series
+                - snapshot
+                - event
+                - static
+            cut:
+              type:
+                - string
+                - "null"
+              enum:
+                - at
+                - date
+                - to
+                - null
+          required:
+            - shape
+            - cut
+        pagination:
+          type: string
+          enum:
+            - cursor
+            - none
+        authority:
+          type: string
+          enum:
+            - canonical
+            - projected
+            - calculated
+        host:
+          type: string
+          enum:
+            - core
+            - hosted
+            - module
+        input_schema:
+          type: object
+          additionalProperties: {}
+          description: JSON Schema do `input` de `execute`.
+        output_schema:
+          type: object
+          additionalProperties: {}
+          description: JSON Schema do `result`.
+        orcamento:
+          type: object
+          properties:
+            calls:
+              type: integer
+          required:
+            - calls
+        example:
+          type: object
+          properties:
+            subject:
+              type: object
+              properties:
+                resolve:
+                  type: string
+                entity_id:
+                  type: string
+                kind:
+                  type: string
+            input:
+              type: object
+              additionalProperties: {}
+            series:
+              type: string
+            at:
+              type: string
+          description: Um corpo de `execute` típico, pronto para copiar.
+        prefer_objects_when:
+          type: string
+          description: Quando a primitiva de Objects responde mais barato que esta Function.
+        nota:
+          type: string
+      required:
+        - id
+        - type
+        - module
+        - domain
+        - title
+        - description
+        - subject
+        - lifecycle
+        - stability
+        - scopes
+        - describe
+        - version
+        - temporal
+        - pagination
+        - authority
+        - host
+        - input_schema
+        - output_schema
+        - orcamento
+    FunctionExecution:
+      type: object
+      properties:
+        function:
+          type: string
+        subject:
+          type:
+            - object
+            - "null"
+          properties:
+            id:
+              type: string
+            kind:
+              type: string
+            subkind:
+              type:
+                - string
+                - "null"
+            name:
+              type:
+                - string
+                - "null"
+            code:
+              type:
+                - string
+                - "null"
+              description: A chave pela qual o sujeito entrou (ticker, CNPJ, id do recurso).
+          required:
+            - id
+            - kind
+            - subkind
+            - name
+            - code
+        at:
+          type: string
+        result:
+          description: O resultado, conforme `output_schema` da função.
+      required:
+        - function
+        - subject
+    FunctionInput_advisor_me_get:
+      type: object
+    FunctionOutput_advisor_me_get:
+      type: object
+      properties:
+        principal:
+          type: string
+          enum:
+            - member
+            - org_key
+        user_id:
+          type:
+            - string
+            - "null"
+        email:
+          type:
+            - string
+            - "null"
+        name:
+          type:
+            - string
+            - "null"
+        organizations:
+          type: array
+          items:
+            type: object
+            properties:
+              org_id:
+                type: string
+              org_slug:
+                type: string
+              org_name:
+                type: string
+              role:
+                type: string
+                enum:
+                  - owner
+                  - admin
+                  - advisor
+                  - viewer
+              member_id:
+                type: string
+            required:
+              - org_id
+              - org_slug
+              - org_name
+              - role
+              - member_id
+      required:
+        - principal
+        - user_id
+        - email
+        - name
+        - organizations
+    FunctionInput_advisor_organization_get:
+      type: object
+      properties:
+        org:
+          type: string
+          minLength: 1
+          description: Id ou slug da organização (de advisor.me.get).
+      required:
+        - org
+    FunctionOutput_advisor_organization_get:
+      type: object
+      properties:
+        id:
+          type: string
+        slug:
+          type: string
+        name:
+          type: string
+        cnpj:
+          type:
+            - string
+            - "null"
+        cvm_registration:
+          type:
+            - string
+            - "null"
+        status:
+          type: string
+        settings:
+          type: object
+          properties:
+            client_visibility:
+              type: string
+              enum:
+                - all
+                - assigned
+            seat_assignment:
+              type: string
+              enum:
+                - automatic
+                - manual
+          required:
+            - client_visibility
+            - seat_assignment
+        created_at:
+          type: string
+      required:
+        - id
+        - slug
+        - name
+        - cnpj
+        - cvm_registration
+        - status
+        - settings
+        - created_at
+    FunctionInput_advisor_license_get:
+      type: object
+      properties:
+        org:
+          type: string
+          minLength: 1
+          description: Id ou slug da organização (de advisor.me.get).
+      required:
+        - org
+    FunctionOutput_advisor_license_get:
+      type: object
+      properties:
+        plan:
+          type:
+            - string
+            - "null"
+        seats_limit:
+          type: number
+        clients_limit:
+          type:
+            - number
+            - "null"
+        expires_at:
+          type:
+            - string
+            - "null"
+        expired:
+          type: boolean
+      required:
+        - plan
+        - seats_limit
+        - clients_limit
+        - expires_at
+        - expired
+    FunctionInput_advisor_members_list:
+      type: object
+      properties:
+        org:
+          type: string
+          minLength: 1
+          description: Id ou slug da organização (de advisor.me.get).
+      required:
+        - org
+    FunctionOutput_advisor_members_list:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              user_id:
+                type: string
+              role:
+                type: string
+                enum:
+                  - owner
+                  - admin
+                  - advisor
+                  - viewer
+              display_name:
+                type:
+                  - string
+                  - "null"
+              status:
+                type: string
+              created_at:
+                type: string
+            required:
+              - id
+              - user_id
+              - role
+              - display_name
+              - status
+              - created_at
+      required:
+        - data
+    FunctionInput_advisor_invitations_list:
+      type: object
+      properties:
+        org:
+          type: string
+          minLength: 1
+          description: Id ou slug da organização (de advisor.me.get).
+      required:
+        - org
+    FunctionOutput_advisor_invitations_list:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              email:
+                type: string
+              role:
+                type: string
+                enum:
+                  - owner
+                  - admin
+                  - advisor
+                  - viewer
+              status:
+                type: string
+              expires_at:
+                type: string
+              created_at:
+                type: string
+            required:
+              - id
+              - email
+              - role
+              - status
+              - expires_at
+              - created_at
+      required:
+        - data
+    FunctionInput_advisor_overview_get:
+      type: object
+      properties:
+        org:
+          type: string
+          minLength: 1
+          description: Id ou slug da organização (de advisor.me.get).
+      required:
+        - org
+    FunctionOutput_advisor_overview_get:
+      type: object
+      properties:
+        aum_total:
+          type:
+            - number
+            - "null"
+        clients:
+          type: object
+          properties:
+            total:
+              type: number
+            prospect:
+              type: number
+            active:
+              type: number
+          required:
+            - total
+            - prospect
+            - active
+        by_class:
+          type: array
+          items:
+            type: object
+            properties:
+              asset_type:
+                type: string
+              market_value:
+                type: number
+            required:
+              - asset_type
+              - market_value
+        by_advisor:
+          type:
+            - array
+            - "null"
+          items:
+            type: object
+            properties:
+              member_id:
+                type:
+                  - string
+                  - "null"
+              display_name:
+                type:
+                  - string
+                  - "null"
+              clients:
+                type: number
+              aum:
+                type:
+                  - number
+                  - "null"
+            required:
+              - member_id
+              - display_name
+              - clients
+              - aum
+        by_client:
+          type: array
+          items:
+            type: object
+            properties:
+              client_id:
+                type: string
+              name:
+                type: string
+              status:
+                type: string
+              owner_member_id:
+                type:
+                  - string
+                  - "null"
+              owner_display_name:
+                type:
+                  - string
+                  - "null"
+              aum:
+                type:
+                  - number
+                  - "null"
+              portfolios:
+                type: number
+            required:
+              - client_id
+              - name
+              - status
+              - owner_member_id
+              - owner_display_name
+              - aum
+              - portfolios
+        recent_activity:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              action:
+                type: string
+              summary:
+                type:
+                  - string
+                  - "null"
+              via:
+                type: string
+              actor_member_id:
+                type:
+                  - string
+                  - "null"
+              actor_display_name:
+                type:
+                  - string
+                  - "null"
+              entity_type:
+                type:
+                  - string
+                  - "null"
+              entity_id:
+                type:
+                  - string
+                  - "null"
+              created_at:
+                type: string
+            required:
+              - id
+              - action
+              - summary
+              - via
+              - actor_member_id
+              - actor_display_name
+              - entity_type
+              - entity_id
+              - created_at
+      required:
+        - aum_total
+        - clients
+        - by_class
+        - by_advisor
+        - by_client
+        - recent_activity
+    FunctionInput_advisor_audit_list:
+      type: object
+      properties:
+        org:
+          type: string
+          minLength: 1
+          description: Id ou slug da organização (de advisor.me.get).
+        client_id:
+          type: string
+          description: Recorta pelo cliente e pelas carteiras dele.
+        cursor:
+          type: string
+          description: Cursor opaco de `next_cursor` da página anterior.
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 200
+          description: Eventos por página (1–200).
+      required:
+        - org
+    FunctionOutput_advisor_audit_list:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              action:
+                type: string
+              summary:
+                type:
+                  - string
+                  - "null"
+              via:
+                type: string
+              actor_member_id:
+                type:
+                  - string
+                  - "null"
+              actor_display_name:
+                type:
+                  - string
+                  - "null"
+              entity_type:
+                type:
+                  - string
+                  - "null"
+              entity_id:
+                type:
+                  - string
+                  - "null"
+              created_at:
+                type: string
+            required:
+              - id
+              - action
+              - summary
+              - via
+              - actor_member_id
+              - actor_display_name
+              - entity_type
+              - entity_id
+              - created_at
+        next_cursor:
+          type:
+            - string
+            - "null"
+      required:
+        - data
+        - next_cursor
+    FunctionInput_advisor_families_list:
+      type: object
+      properties:
+        org:
+          type: string
+          minLength: 1
+          description: Id ou slug da organização (de advisor.me.get).
+      required:
+        - org
+    FunctionOutput_advisor_families_list:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              name:
+                type: string
+              note:
+                type:
+                  - string
+                  - "null"
+              created_at:
+                type: string
+            required:
+              - id
+              - name
+              - note
+              - created_at
+      required:
+        - data
+    FunctionInput_advisor_clients_list:
+      type: object
+      properties:
+        org:
+          type: string
+          minLength: 1
+          description: Id ou slug da organização (de advisor.me.get).
+        status:
+          type: string
+          description: "Filtra pela situação: prospect, active, inactive ou offboarded."
+        family_id:
+          type: string
+          description: Filtra pela família (de advisor.families.list).
+      required:
+        - org
+    FunctionOutput_advisor_clients_list:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              kind:
+                type: string
+                enum:
+                  - person
+                  - entity
+              name:
+                type: string
+              email:
+                type:
+                  - string
+                  - "null"
+              phone:
+                type:
+                  - string
+                  - "null"
+              document_id:
+                type:
+                  - string
+                  - "null"
+              family_id:
+                type:
+                  - string
+                  - "null"
+              status:
+                type: string
+                enum:
+                  - prospect
+                  - active
+                  - inactive
+                  - offboarded
+              created_at:
+                type: string
+            required:
+              - id
+              - kind
+              - name
+              - email
+              - phone
+              - document_id
+              - family_id
+              - status
+              - created_at
+      required:
+        - data
+    FunctionInput_advisor_client_get:
+      type: object
+      properties:
+        org:
+          type: string
+          minLength: 1
+          description: Id ou slug da organização (de advisor.me.get).
+      required:
+        - org
+    FunctionOutput_advisor_client_get:
+      type: object
+      properties:
+        client:
+          type: object
+          properties:
+            id:
+              type: string
+            kind:
+              type: string
+              enum:
+                - person
+                - entity
+            name:
+              type: string
+            email:
+              type:
+                - string
+                - "null"
+            phone:
+              type:
+                - string
+                - "null"
+            document_id:
+              type:
+                - string
+                - "null"
+            family_id:
+              type:
+                - string
+                - "null"
+            status:
+              type: string
+              enum:
+                - prospect
+                - active
+                - inactive
+                - offboarded
+            created_at:
+              type: string
+          required:
+            - id
+            - kind
+            - name
+            - email
+            - phone
+            - document_id
+            - family_id
+            - status
+            - created_at
+        profile:
+          type:
+            - object
+            - "null"
+          properties:
+            objectives:
+              type: array
+              items:
+                type: object
+                properties:
+                  kind:
+                    type: string
+                  description:
+                    type: string
+                  target_amount_cents:
+                    type: integer
+                  target_date:
+                    type: string
+                required:
+                  - kind
+            restrictions:
+              type: array
+              items:
+                type: object
+                properties:
+                  kind:
+                    type: string
+                    enum:
+                      - no_asset
+                      - no_class
+                      - max_allocation
+                      - liquidity
+                      - other
+                  symbol:
+                    type: string
+                  asset_class:
+                    type: string
+                  max_pct:
+                    type: number
+                  description:
+                    type: string
+                required:
+                  - kind
+            risk_profile:
+              type:
+                - string
+                - "null"
+            suitability:
+              type: "null"
+            horizon:
+              type:
+                - string
+                - "null"
+            notes:
+              type:
+                - string
+                - "null"
+            updated_at:
+              type:
+                - string
+                - "null"
+          required:
+            - objectives
+            - restrictions
+            - risk_profile
+            - horizon
+            - notes
+            - updated_at
+        assignments:
+          type: array
+          items:
+            type: object
+            properties:
+              member_id:
+                type: string
+              member_display_name:
+                type:
+                  - string
+                  - "null"
+              role:
+                type: string
+            required:
+              - member_id
+              - member_display_name
+              - role
+      required:
+        - client
+        - profile
+        - assignments
+    FunctionInput_advisor_client_history:
+      type: object
+      properties:
+        org:
+          type: string
+          minLength: 1
+          description: Id ou slug da organização (de advisor.me.get).
+      required:
+        - org
+    FunctionOutput_advisor_client_history:
+      type: object
+      properties:
+        points:
+          type: array
+          items:
+            type: object
+            properties:
+              month:
+                type: string
+              patrimonio:
+                type: number
+              aporte:
+                type: number
+              proventos:
+                type: number
+              realizado:
+                type: number
+            required:
+              - month
+              - patrimonio
+              - aporte
+              - proventos
+              - realizado
+        twr:
+          type:
+            - object
+            - "null"
+          properties:
+            cumulative:
+              type: number
+            annualized:
+              type:
+                - number
+                - "null"
+            months:
+              type: number
+          required:
+            - cumulative
+            - annualized
+            - months
+        xirr:
+          type:
+            - number
+            - "null"
+        returns_explain:
+          type: string
+      required:
+        - points
+        - twr
+        - xirr
+        - returns_explain
+    FunctionInput_advisor_client_portfolios_list:
+      type: object
+      properties:
+        org:
+          type: string
+          minLength: 1
+          description: Id ou slug da organização (de advisor.me.get).
+      required:
+        - org
+    FunctionOutput_advisor_client_portfolios_list:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              client_id:
+                type: string
+              name:
+                type: string
+              kind:
+                type: string
+                enum:
+                  - actual
+                  - proposal
+              base_currency:
+                type: string
+              created_at:
+                type: string
+            required:
+              - id
+              - client_id
+              - name
+              - kind
+              - base_currency
+              - created_at
+      required:
+        - data
+    FunctionInput_advisor_client_portfolio_get:
+      type: object
+      properties:
+        org:
+          type: string
+          minLength: 1
+          description: Id ou slug da organização (de advisor.me.get).
+      required:
+        - org
+    FunctionOutput_advisor_client_portfolio_get:
+      type: object
+      properties:
+        portfolio:
+          type: object
+          properties:
+            id:
+              type: string
+            client_id:
+              type: string
+            name:
+              type: string
+            kind:
+              type: string
+              enum:
+                - actual
+                - proposal
+            base_currency:
+              type: string
+            created_at:
+              type: string
+          required:
+            - id
+            - client_id
+            - name
+            - kind
+            - base_currency
+            - created_at
+        holdings:
+          type: array
+          items:
+            type: object
+            properties:
+              asset_type:
+                type: string
+              symbol:
+                type: string
+              name:
+                type: string
+              qty:
+                type: number
+              avg:
+                type:
+                  - number
+                  - "null"
+              invested_cost:
+                type:
+                  - number
+                  - "null"
+              cost_basis_known:
+                type: boolean
+              price:
+                type:
+                  - number
+                  - "null"
+              change_pct:
+                type:
+                  - number
+                  - "null"
+              market_value:
+                type:
+                  - number
+                  - "null"
+              unrealized_pl:
+                type:
+                  - number
+                  - "null"
+              unrealized_pct:
+                type:
+                  - number
+                  - "null"
+              tx_count:
+                type: number
+            required:
+              - asset_type
+              - symbol
+              - name
+              - qty
+              - avg
+              - invested_cost
+              - cost_basis_known
+              - price
+              - change_pct
+              - market_value
+              - unrealized_pl
+              - unrealized_pct
+              - tx_count
+        totals:
+          type: object
+          properties:
+            market_value:
+              type:
+                - number
+                - "null"
+            invested_cost:
+              type:
+                - number
+                - "null"
+            unrealized_pl:
+              type:
+                - number
+                - "null"
+            invested_cost_priced:
+              type:
+                - number
+                - "null"
+            unpriced_holdings:
+              type: number
+          required:
+            - market_value
+            - invested_cost
+            - unrealized_pl
+            - invested_cost_priced
+            - unpriced_holdings
+      required:
+        - portfolio
+        - holdings
+        - totals
+    FunctionInput_advisor_client_portfolio_history:
+      type: object
+      properties:
+        org:
+          type: string
+          minLength: 1
+          description: Id ou slug da organização (de advisor.me.get).
+      required:
+        - org
+    FunctionOutput_advisor_client_portfolio_history:
+      type: object
+      properties:
+        points:
+          type: array
+          items:
+            type: object
+            properties:
+              month:
+                type: string
+              patrimonio:
+                type: number
+              aporte:
+                type: number
+              proventos:
+                type: number
+              realizado:
+                type: number
+            required:
+              - month
+              - patrimonio
+              - aporte
+              - proventos
+              - realizado
+        twr:
+          type:
+            - object
+            - "null"
+          properties:
+            cumulative:
+              type: number
+            annualized:
+              type:
+                - number
+                - "null"
+            months:
+              type: number
+          required:
+            - cumulative
+            - annualized
+            - months
+        xirr:
+          type:
+            - number
+            - "null"
+        returns_explain:
+          type: string
+      required:
+        - points
+        - twr
+        - xirr
+        - returns_explain
+    FunctionInput_advisor_client_portfolio_ledger:
+      type: object
+      properties:
+        org:
+          type: string
+          minLength: 1
+          description: Id ou slug da organização (de advisor.me.get).
+      required:
+        - org
+    FunctionOutput_advisor_client_portfolio_ledger:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            type: object
+            properties:
+              asset:
+                type: object
+                properties:
+                  id:
+                    type: string
+                  asset_type:
+                    type: string
+                  symbol:
+                    type: string
+                  note:
+                    type:
+                      - string
+                      - "null"
+                required:
+                  - id
+                  - asset_type
+                  - symbol
+                  - note
+              transactions:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id:
+                      type: string
+                    kind:
+                      type: string
+                    trade_date:
+                      type: string
+                    quantity:
+                      type: number
+                    price:
+                      type:
+                        - number
+                        - "null"
+                    fees:
+                      type: number
+                    ratio:
+                      type:
+                        - number
+                        - "null"
+                    note:
+                      type:
+                        - string
+                        - "null"
+                    external_id:
+                      type:
+                        - string
+                        - "null"
+                  required:
+                    - id
+                    - kind
+                    - trade_date
+                    - quantity
+                    - price
+                    - fees
+                    - ratio
+                    - note
+                    - external_id
+            required:
+              - asset
+              - transactions
+      required:
+        - data
+    ActionInput_advisor_invitation_accept:
+      type: object
+      properties:
+        token:
+          type: string
+          minLength: 16
+          description: Token do convite, do link recebido por e-mail.
+      required:
+        - token
+    ActionOutput_advisor_invitation_accept:
+      type: object
+      properties:
+        org_id:
+          type: string
+        org_slug:
+          type: string
+        member_id:
+          type: string
+        role:
+          type: string
+      required:
+        - org_id
+        - org_slug
+        - member_id
+        - role
+    ActionInput_advisor_organization_update:
+      type: object
+      properties:
+        org:
+          type: string
+          minLength: 1
+          description: Id ou slug da organização (de `advisor.me.get`).
+        name:
+          type: string
+          minLength: 2
+          description: Novo nome da organização.
+        settings:
+          type: object
+          properties:
+            client_visibility:
+              type: string
+              enum:
+                - all
+                - assigned
+              description: all = todo membro vê todos os clientes; assigned = assessor e
+                viewer só veem os clientes atribuídos.
+            seat_assignment:
+              type: string
+              enum:
+                - automatic
+                - manual
+              description: automatic = todo membro da organização ganha assento na primeira
+                visita; manual = só dono ou administrador entram sozinhos.
+          description: Configurações; informe só as que mudam.
+      required:
+        - org
+    ActionOutput_advisor_organization_update:
+      type: object
+      properties:
+        id:
+          type: string
+        slug:
+          type: string
+        name:
+          type: string
+        cnpj:
+          type:
+            - string
+            - "null"
+        cvm_registration:
+          type:
+            - string
+            - "null"
+        status:
+          type: string
+        settings:
+          type: object
+          properties:
+            client_visibility:
+              type: string
+              enum:
+                - all
+                - assigned
+            seat_assignment:
+              type: string
+              enum:
+                - automatic
+                - manual
+          required:
+            - client_visibility
+            - seat_assignment
+        created_at:
+          type: string
+      required:
+        - id
+        - slug
+        - name
+        - cnpj
+        - cvm_registration
+        - status
+        - settings
+        - created_at
+    ActionInput_advisor_seat_assign:
+      type: object
+      properties:
+        org:
+          type: string
+          minLength: 1
+          description: Id ou slug da organização (de `advisor.me.get`).
+        user_id:
+          type: string
+          minLength: 1
+          description: Id da pessoa na plataforma (já membro da organização).
+        role:
+          type: string
+          enum:
+            - owner
+            - admin
+            - advisor
+          description: "Papel do assento: owner, admin ou advisor."
+        display_name:
+          type: string
+          minLength: 1
+          maxLength: 120
+          description: Nome de exibição no escritório (até 120 caracteres).
+      required:
+        - org
+        - user_id
+        - role
+    ActionOutput_advisor_seat_assign:
+      type: object
+      properties:
+        id:
+          type: string
+        user_id:
+          type: string
+        role:
+          type: string
+          enum:
+            - owner
+            - admin
+            - advisor
+            - viewer
+        display_name:
+          type:
+            - string
+            - "null"
+        status:
+          type: string
+        created_at:
+          type: string
+      required:
+        - id
+        - user_id
+        - role
+        - display_name
+        - status
+        - created_at
+    ActionInput_advisor_member_update:
+      type: object
+      properties:
+        org:
+          type: string
+          minLength: 1
+          description: Id ou slug da organização (de `advisor.me.get`).
+        member_id:
+          type: string
+          minLength: 1
+          description: Id do assento (de `advisor.members.list`).
+        role:
+          type: string
+          enum:
+            - owner
+            - admin
+            - advisor
+          description: "Novo papel: owner, admin ou advisor."
+        status:
+          type: string
+          enum:
+            - active
+            - suspended
+          description: active reativa; suspended bloqueia o acesso sem apagar o assento.
+        display_name:
+          type: string
+          description: Novo nome de exibição.
+      required:
+        - org
+        - member_id
+    ActionOutput_advisor_member_update:
+      type: object
+      properties:
+        id:
+          type: string
+        user_id:
+          type: string
+        role:
+          type: string
+          enum:
+            - owner
+            - admin
+            - advisor
+            - viewer
+        display_name:
+          type:
+            - string
+            - "null"
+        status:
+          type: string
+        created_at:
+          type: string
+      required:
+        - id
+        - user_id
+        - role
+        - display_name
+        - status
+        - created_at
+    ActionInput_advisor_invitation_create:
+      type: object
+      properties:
+        org:
+          type: string
+          minLength: 1
+          description: Id ou slug da organização (de `advisor.me.get`).
+        email:
+          type: string
+          format: email
+          description: E-mail de quem será convidado.
+        role:
+          type: string
+          enum:
+            - owner
+            - admin
+            - advisor
+          description: "Papel que a pessoa terá ao aceitar: owner, admin ou advisor."
+      required:
+        - org
+        - email
+        - role
+    ActionOutput_advisor_invitation_create:
+      type: object
+      properties:
+        invitation_id:
+          type: string
+        invite_url:
+          type: string
+      required:
+        - invitation_id
+        - invite_url
+    ActionInput_advisor_invitation_revoke:
+      type: object
+      properties:
+        org:
+          type: string
+          minLength: 1
+          description: Id ou slug da organização (de `advisor.me.get`).
+        invitation_id:
+          type: string
+          minLength: 1
+          description: Id do convite (de `advisor.invitations.list`).
+      required:
+        - org
+        - invitation_id
+    ActionOutput_advisor_invitation_revoke:
+      type: object
+      properties:
+        revoked:
+          type: boolean
+          const: true
+      required:
+        - revoked
+    ActionInput_advisor_family_create:
+      type: object
+      properties:
+        org:
+          type: string
+          minLength: 1
+          description: Id ou slug da organização (de `advisor.me.get`).
+        name:
+          type: string
+          minLength: 2
+          description: Nome da família (mín. 2 caracteres).
+        note:
+          type: string
+          description: Observação livre.
+      required:
+        - org
+        - name
+    ActionOutput_advisor_family_create:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        note:
+          type:
+            - string
+            - "null"
+        created_at:
+          type: string
+      required:
+        - id
+        - name
+        - note
+        - created_at
+    ActionInput_advisor_client_create:
+      type: object
+      properties:
+        org:
+          type: string
+          minLength: 1
+          description: Id ou slug da organização (de `advisor.me.get`).
+        name:
+          type: string
+          minLength: 2
+          description: Nome do cliente (mín. 2 caracteres).
+        kind:
+          type: string
+          enum:
+            - person
+            - entity
+          description: person = pessoa física (default); entity = pessoa jurídica.
+        email:
+          type:
+            - string
+            - "null"
+          format: email
+          description: E-mail de contato.
+        phone:
+          type:
+            - string
+            - "null"
+          description: Telefone de contato.
+        document_id:
+          type:
+            - string
+            - "null"
+          description: CPF ou CNPJ, só dígitos.
+        family_id:
+          type:
+            - string
+            - "null"
+          description: Família a que pertence (de `advisor.families.list`).
+        status:
+          type: string
+          enum:
+            - prospect
+            - active
+          description: "Situação inicial: prospect ou active (default active)."
+        owner_member_id:
+          type:
+            - string
+            - "null"
+          description: Assento do assessor responsável (de `advisor.members.list`).
+      required:
+        - org
+        - name
+    ActionOutput_advisor_client_create:
+      type: object
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+          enum:
+            - person
+            - entity
+        name:
+          type: string
+        email:
+          type:
+            - string
+            - "null"
+        phone:
+          type:
+            - string
+            - "null"
+        document_id:
+          type:
+            - string
+            - "null"
+        family_id:
+          type:
+            - string
+            - "null"
+        status:
+          type: string
+          enum:
+            - prospect
+            - active
+            - inactive
+            - offboarded
+        created_at:
+          type: string
+      required:
+        - id
+        - kind
+        - name
+        - email
+        - phone
+        - document_id
+        - family_id
+        - status
+        - created_at
+    ActionInput_advisor_client_update:
+      type: object
+      properties:
+        org:
+          type: string
+          minLength: 1
+          description: Id ou slug da organização (de `advisor.me.get`).
+        client_id:
+          type: string
+          minLength: 1
+          description: Id do cliente (de `advisor.clients.list`).
+        name:
+          type: string
+          minLength: 2
+          description: Novo nome.
+        kind:
+          type: string
+          enum:
+            - person
+            - entity
+          description: person ou entity.
+        email:
+          type:
+            - string
+            - "null"
+          format: email
+          description: E-mail de contato; null limpa.
+        phone:
+          type:
+            - string
+            - "null"
+          description: Telefone; null limpa.
+        document_id:
+          type:
+            - string
+            - "null"
+          description: CPF ou CNPJ, só dígitos; null limpa.
+        family_id:
+          type:
+            - string
+            - "null"
+          description: Família; null desvincula.
+        status:
+          type: string
+          enum:
+            - prospect
+            - active
+            - inactive
+            - offboarded
+          description: prospect, active, inactive ou offboarded (encerra a relação
+            preservando o histórico).
+      required:
+        - org
+        - client_id
+    ActionOutput_advisor_client_update:
+      type: object
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+          enum:
+            - person
+            - entity
+        name:
+          type: string
+        email:
+          type:
+            - string
+            - "null"
+        phone:
+          type:
+            - string
+            - "null"
+        document_id:
+          type:
+            - string
+            - "null"
+        family_id:
+          type:
+            - string
+            - "null"
+        status:
+          type: string
+          enum:
+            - prospect
+            - active
+            - inactive
+            - offboarded
+        created_at:
+          type: string
+      required:
+        - id
+        - kind
+        - name
+        - email
+        - phone
+        - document_id
+        - family_id
+        - status
+        - created_at
+    ActionInput_advisor_client_delete:
+      type: object
+      properties:
+        org:
+          type: string
+          minLength: 1
+          description: Id ou slug da organização (de `advisor.me.get`).
+        client_id:
+          type: string
+          minLength: 1
+          description: Id do cliente (de `advisor.clients.list`).
+      required:
+        - org
+        - client_id
+    ActionOutput_advisor_client_delete:
+      type: object
+      properties:
+        deleted:
+          type: boolean
+          const: true
+      required:
+        - deleted
+    ActionInput_advisor_client_assignment_set:
+      type: object
+      properties:
+        org:
+          type: string
+          minLength: 1
+          description: Id ou slug da organização (de `advisor.me.get`).
+        client_id:
+          type: string
+          minLength: 1
+          description: Id do cliente (de `advisor.clients.list`).
+        member_id:
+          type: string
+          minLength: 1
+          description: Assento do assessor responsável (de `advisor.members.list`).
+      required:
+        - org
+        - client_id
+        - member_id
+    ActionOutput_advisor_client_assignment_set:
+      type: object
+      properties:
+        updated:
+          type: boolean
+          const: true
+      required:
+        - updated
+    ActionInput_advisor_client_profile_update:
+      type: object
+      properties:
+        org:
+          type: string
+          minLength: 1
+          description: Id ou slug da organização (de `advisor.me.get`).
+        client_id:
+          type: string
+          minLength: 1
+          description: Id do cliente (de `advisor.clients.list`).
+        objectives:
+          type: array
+          items:
+            type: object
+            properties:
+              kind:
+                type: string
+              description:
+                type: string
+              target_amount_cents:
+                type: integer
+              target_date:
+                type: string
+            required:
+              - kind
+          description: Objetivos (kind, descrição, valor-alvo em centavos, data-alvo).
+            Substitui a lista inteira.
+        restrictions:
+          type: array
+          items:
+            type: object
+            properties:
+              kind:
+                type: string
+                enum:
+                  - no_asset
+                  - no_class
+                  - max_allocation
+                  - liquidity
+                  - other
+              symbol:
+                type: string
+              asset_class:
+                type: string
+              max_pct:
+                type: number
+              description:
+                type: string
+            required:
+              - kind
+          description: Restrições (no_asset, no_class, max_allocation, liquidity, other)
+            com símbolo, classe ou teto em %. Substitui a lista inteira.
+        risk_profile:
+          type:
+            - string
+            - "null"
+          description: Perfil de risco em texto livre (conservador, moderado, arrojado).
+        suitability:
+          description: Questionário de suitability como o escritório o registra (JSON
+            livre).
+        horizon:
+          type:
+            - string
+            - "null"
+          description: "Horizonte de investimento, em texto (ex.: 5 anos)."
+        notes:
+          type:
+            - string
+            - "null"
+          description: Contexto livre que agente e relatórios leem.
+      required:
+        - org
+        - client_id
+    ActionOutput_advisor_client_profile_update:
+      type: object
+      properties:
+        objectives:
+          type: array
+          items:
+            type: object
+            properties:
+              kind:
+                type: string
+              description:
+                type: string
+              target_amount_cents:
+                type: integer
+              target_date:
+                type: string
+            required:
+              - kind
+        restrictions:
+          type: array
+          items:
+            type: object
+            properties:
+              kind:
+                type: string
+                enum:
+                  - no_asset
+                  - no_class
+                  - max_allocation
+                  - liquidity
+                  - other
+              symbol:
+                type: string
+              asset_class:
+                type: string
+              max_pct:
+                type: number
+              description:
+                type: string
+            required:
+              - kind
+        risk_profile:
+          type:
+            - string
+            - "null"
+        suitability:
+          type: "null"
+        horizon:
+          type:
+            - string
+            - "null"
+        notes:
+          type:
+            - string
+            - "null"
+        updated_at:
+          type:
+            - string
+            - "null"
+      required:
+        - objectives
+        - restrictions
+        - risk_profile
+        - horizon
+        - notes
+        - updated_at
+    ActionInput_advisor_client_portfolio_create:
+      type: object
+      properties:
+        org:
+          type: string
+          minLength: 1
+          description: Id ou slug da organização (de `advisor.me.get`).
+        client_id:
+          type: string
+          minLength: 1
+          description: Id do cliente (de `advisor.clients.list`).
+        name:
+          type: string
+          minLength: 1
+          description: Nome da carteira.
+        kind:
+          type: string
+          enum:
+            - actual
+            - proposal
+          description: actual = carteira real (default); proposal = estudo ou realocação,
+            fora do consolidado do cliente.
+        base_currency:
+          type: string
+          description: Moeda base (default BRL).
+      required:
+        - org
+        - client_id
+        - name
+    ActionOutput_advisor_client_portfolio_create:
+      type: object
+      properties:
+        id:
+          type: string
+        client_id:
+          type: string
+        name:
+          type: string
+        kind:
+          type: string
+          enum:
+            - actual
+            - proposal
+        base_currency:
+          type: string
+        created_at:
+          type: string
+      required:
+        - id
+        - client_id
+        - name
+        - kind
+        - base_currency
+        - created_at
+    ActionInput_advisor_client_portfolio_delete:
+      type: object
+      properties:
+        org:
+          type: string
+          minLength: 1
+          description: Id ou slug da organização (de `advisor.me.get`).
+        portfolio_id:
+          type: string
+          minLength: 1
+          description: Id da carteira do cliente (de `advisor.client_portfolios.list`).
+      required:
+        - org
+        - portfolio_id
+    ActionOutput_advisor_client_portfolio_delete:
+      type: object
+      properties:
+        deleted:
+          type: boolean
+          const: true
+      required:
+        - deleted
+    ActionInput_advisor_client_portfolio_import:
+      type: object
+      properties:
+        org:
+          type: string
+          minLength: 1
+          description: Id ou slug da organização (de `advisor.me.get`).
+        portfolio_id:
+          type: string
+          minLength: 1
+          description: Id da carteira do cliente (de `advisor.client_portfolios.list`).
+        filename:
+          type:
+            - string
+            - "null"
+          description: Nome do arquivo, para a trilha de auditoria.
+        content_base64:
+          type: string
+          minLength: 1
+          description: Conteúdo do arquivo .xlsx ou .csv em base64, até 8 MB depois de
+            decodificado.
+      required:
+        - org
+        - portfolio_id
+        - content_base64
+    ActionOutput_advisor_client_portfolio_import:
+      type: object
+      properties:
+        source:
+          type: string
+          enum:
+            - negociacao
+            - movimentacao
+            - manual
+        parsed:
+          type: number
+        imported:
+          type: number
+        duplicates_skipped:
+          type: number
+        symbols:
+          type: array
+          items:
+            type: string
+        warnings:
+          type: array
+          items:
+            type: string
+        period:
+          type:
+            - object
+            - "null"
+          properties:
+            from:
+              type:
+                - string
+                - "null"
+            to:
+              type:
+                - string
+                - "null"
+          required:
+            - from
+            - to
+      required:
+        - source
+        - parsed
+        - imported
+        - duplicates_skipped
+        - symbols
+        - warnings
+        - period
+    ActionInput_advisor_client_portfolio_asset_add:
+      type: object
+      properties:
+        org:
+          type: string
+          minLength: 1
+          description: Id ou slug da organização (de `advisor.me.get`).
+        portfolio_id:
+          type: string
+          minLength: 1
+          description: Id da carteira do cliente (de `advisor.client_portfolios.list`).
+        asset_type:
+          type: string
+          minLength: 2
+          description: "Tipo do ativo: acao, fii, etf, bdr, tesouro, renda_fixa,
+            debenture, fund, us, crypto."
+        symbol:
+          type: string
+          minLength: 1
+          description: Ticker (PETR4), nome oficial do título do Tesouro, código do papel
+            (ELTN17) ou CNPJ da classe do fundo.
+        note:
+          type:
+            - string
+            - "null"
+          description: Observação livre.
+        meta:
+          description: Metadados livres do escritório (JSON).
+      required:
+        - org
+        - portfolio_id
+        - asset_type
+        - symbol
+    ActionOutput_advisor_client_portfolio_asset_add:
+      type: object
+      properties:
+        id:
+          type: string
+        asset_type:
+          type: string
+        symbol:
+          type: string
+        note:
+          type:
+            - string
+            - "null"
+      required:
+        - id
+        - asset_type
+        - symbol
+        - note
+    ActionInput_advisor_client_portfolio_asset_remove:
+      type: object
+      properties:
+        org:
+          type: string
+          minLength: 1
+          description: Id ou slug da organização (de `advisor.me.get`).
+        portfolio_id:
+          type: string
+          minLength: 1
+          description: Id da carteira do cliente (de `advisor.client_portfolios.list`).
+        asset_id:
+          type: string
+          minLength: 1
+          description: Id do ativo na carteira (de `advisor.client_portfolio.ledger`).
+      required:
+        - org
+        - portfolio_id
+        - asset_id
+    ActionOutput_advisor_client_portfolio_asset_remove:
+      type: object
+      properties:
+        deleted:
+          type: boolean
+          const: true
+      required:
+        - deleted
+    ActionInput_advisor_client_portfolio_transaction_add:
+      type: object
+      properties:
+        org:
+          type: string
+          minLength: 1
+          description: Id ou slug da organização (de `advisor.me.get`).
+        portfolio_id:
+          type: string
+          minLength: 1
+          description: Id da carteira do cliente (de `advisor.client_portfolios.list`).
+        asset_id:
+          type: string
+          minLength: 1
+          description: Id do ativo na carteira (de `advisor.client_portfolio.ledger`).
+        kind:
+          type: string
+          enum:
+            - buy
+            - sell
+            - split
+          description: buy, sell ou split.
+        trade_date:
+          type: string
+          pattern: ^\d{4}-\d{2}-\d{2}$
+          description: Data do negócio (AAAA-MM-DD).
+        quantity:
+          type: number
+          description: Quantidade (> 0).
+        price:
+          type:
+            - number
+            - "null"
+          description: Preço unitário na moeda da carteira; omita se desconhecido.
+        fees:
+          type: number
+          description: Custos e corretagem (default 0).
+        ratio:
+          type:
+            - number
+            - "null"
+          description: Fator do split (2 = 2:1; 0.5 = grupamento 1:2).
+        note:
+          type:
+            - string
+            - "null"
+          description: Observação livre.
+        external_id:
+          type:
+            - string
+            - "null"
+          description: Id externo do lançamento; repetir o mesmo id não duplica.
+      required:
+        - org
+        - portfolio_id
+        - asset_id
+        - kind
+        - trade_date
+        - quantity
+    ActionOutput_advisor_client_portfolio_transaction_add:
+      type: object
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+        trade_date:
+          type: string
+        quantity:
+          type: number
+        price:
+          type:
+            - number
+            - "null"
+        fees:
+          type: number
+        ratio:
+          type:
+            - number
+            - "null"
+        note:
+          type:
+            - string
+            - "null"
+        external_id:
+          type:
+            - string
+            - "null"
+      required:
+        - id
+        - kind
+        - trade_date
+        - quantity
+        - price
+        - fees
+        - ratio
+        - note
+        - external_id
+    ActionInput_advisor_client_portfolio_transaction_delete:
+      type: object
+      properties:
+        org:
+          type: string
+          minLength: 1
+          description: Id ou slug da organização (de `advisor.me.get`).
+        portfolio_id:
+          type: string
+          minLength: 1
+          description: Id da carteira do cliente (de `advisor.client_portfolios.list`).
+        transaction_id:
+          type: string
+          minLength: 1
+          description: Id do lançamento (de `advisor.client_portfolio.ledger`).
+      required:
+        - org
+        - portfolio_id
+        - transaction_id
+    ActionOutput_advisor_client_portfolio_transaction_delete:
+      type: object
+      properties:
+        deleted:
+          type: boolean
+          const: true
+      required:
+        - deleted
+tags:
+  - name: Functions
+    description: "Protocolo de leitura do módulo: catálogo, spec e execução das
+      Functions do Advisor"
+  - name: Actions
+    description: "Protocolo de escrita do módulo: catálogo, spec, prévia e execução
+      das Actions do Advisor"
+paths:
+  /v1/advisor/actions:
+    get:
+      responses:
+        "200":
+          description: Descritores
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/CapabilityDescriptor"
+                  meta:
+                    type: object
+                    properties:
+                      next_cursor:
+                        type: "null"
+                      count:
+                        type: integer
+                    required:
+                      - next_cursor
+                      - count
+                required:
+                  - data
+                  - meta
+        default:
+          description: Erro (RFC 9457 application/problem+json)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+      operationId: advisorListActions
+      tags:
+        - Actions
+      parameters:
+        - in: query
+          name: query
+          schema:
+            type: string
+            description: "Texto livre: casa com id, título e descrição da Action."
+          description: "Texto livre: casa com id, título, descrição e critério."
+      summary: Catálogo de Actions
+      description: "As escritas que este módulo publica, como descritores curtos: id,
+        efeito, recurso, scopes, confirmação exigida e a rota de execução.
+        `query` casa com id, título e descrição."
+      x-domain: advisor
+      x-lifecycle: protocol
+  /v1/advisor/actions/{actionId}:
+    get:
+      responses:
+        "200":
+          description: Spec da Action
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActionDescriptor"
+        default:
+          description: Erro (RFC 9457 application/problem+json)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+      operationId: advisorGetAction
+      tags:
+        - Actions
+      parameters:
+        - in: path
+          name: actionId
+          schema:
+            type: string
+            description: Id qualificado da Action, como o catálogo publica
+              (`wallet.portfolio.create`).
+          required: true
+          description: Id qualificado da Action, como o catálogo em `GET {base}/actions` a
+            publica.
+      summary: Spec de uma Action
+      description: "O contrato executável: `input_schema`, `output_schema`,
+        confirmação, idempotência, efeitos e evento de auditoria."
+      x-domain: advisor
+      x-lifecycle: protocol
+  /v1/advisor/actions/{actionId}/preview:
+    post:
+      responses:
+        "200":
+          description: Prévia
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActionPreview"
+        default:
+          description: Erro (RFC 9457 application/problem+json)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+      operationId: advisorPreviewAction
+      tags:
+        - Actions
+      parameters:
+        - in: path
+          name: actionId
+          schema:
+            type: string
+            description: Id qualificado da Action, como o catálogo publica
+              (`wallet.portfolio.create`).
+          required: true
+          description: Id qualificado da Action, como o catálogo em `GET {base}/actions` a
+            publica.
+      summary: Pré-visualiza uma Action
+      description: "O efeito que `execute` teria com este input — alvo como está,
+        mudanças e avisos — sem executar. Só para Actions com `preview: true`."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                input:
+                  type: object
+                  additionalProperties: {}
+                  default: {}
+                  description: Os parâmetros da Action, conforme `input_schema`.
+      x-domain: advisor
+      x-lifecycle: protocol
+  /v1/advisor/actions/{actionId}/execute:
+    post:
+      responses:
+        "200":
+          description: Resultado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActionExecution"
+        default:
+          description: Erro (RFC 9457 application/problem+json)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+      operationId: advisorExecuteAction
+      tags:
+        - Actions
+      parameters:
+        - in: path
+          name: actionId
+          schema:
+            type: string
+            description: Id qualificado da Action, como o catálogo publica
+              (`wallet.portfolio.create`).
+          required: true
+          description: Id qualificado da Action, como o catálogo em `GET {base}/actions` a
+            publica.
+      summary: Executa uma Action
+      description: "Executa a escrita. Action com `confirmation: required` exige
+        `confirmed: true`; `conditional` exige quando a prévia traz avisos — a
+        recusa 409 `confirmation_required` traz a prévia em `details`. Com
+        `idempotency_key`, a mesma chave e o mesmo input repetem a primeira
+        resposta (`replayed: true`); a mesma chave com outro input responde 409
+        `idempotency_conflict`."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                input:
+                  type: object
+                  additionalProperties: {}
+                  default: {}
+                  description: Os parâmetros da Action, conforme `input_schema`.
+                confirmed:
+                  type: boolean
+                  description: Obrigatório `true` quando a Action exige confirmação.
+                idempotency_key:
+                  type: string
+                  minLength: 8
+                  maxLength: 128
+                  description: Chave do chamador; a mesma chave com o mesmo input repete a
+                    primeira resposta.
+      x-domain: advisor
+      x-lifecycle: protocol
+  /v1/advisor/functions:
+    get:
+      responses:
+        "200":
+          description: Descritores ranqueados
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/CapabilityDescriptor"
+                  meta:
+                    type: object
+                    properties:
+                      next_cursor:
+                        type: "null"
+                      count:
+                        type: integer
+                      total:
+                        type: integer
+                      hint:
+                        type: string
+                        description: "Presente quando nada casou: por onde responder em vez de insistir
+                          na busca."
+                    required:
+                      - next_cursor
+                      - count
+                      - total
+                required:
+                  - data
+                  - meta
+        default:
+          description: Erro (RFC 9457 application/problem+json)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+      operationId: advisorListFunctions
+      tags:
+        - Functions
+      parameters:
+        - in: query
+          name: query
+          schema:
+            type: string
+            description: Texto livre sobre id, título, descrição e critério.
+          description: "Texto livre: casa com id, título, descrição e critério."
+        - in: query
+          name: domain
+          schema:
+            type: string
+            description: "Recorta ao domínio (o primeiro segmento do id): market, funds,
+              credit, documents, events, macro, us, bonds, commodities,
+              minerals."
+          description: Recorta ao domínio.
+        - in: query
+          name: subject_kind
+          schema:
+            type: string
+            description: Só funções que aceitam este tipo de objeto.
+          description: Só capacidades que aceitam este tipo de sujeito.
+        - in: query
+          name: subject_mode
+          schema:
+            type: string
+            enum:
+              - object
+              - resource
+              - none
+            description: "`object` só as que exigem objeto do grafo; `resource` só as que
+              exigem recurso de módulo; `none` só as globais."
+          description: "`object` ou `resource` só as que exigem sujeito; `none` só as
+            globais."
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+            description: Candidatos a devolver (1–100, default 50).
+          description: Candidatos a devolver.
+      summary: Catálogo de Functions
+      description: "As leituras e cálculos que este módulo publica, como descritores
+        curtos: id, título, critério de uso, sujeito, scopes e a rota de
+        execução. O spec completo, com schemas, está em `GetFunction`."
+      x-domain: advisor
+      x-lifecycle: protocol
+  /v1/advisor/functions/{functionId}:
+    get:
+      responses:
+        "200":
+          description: Spec da Function
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FunctionDescriptor"
+        default:
+          description: Erro (RFC 9457 application/problem+json)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+      operationId: advisorGetFunction
+      tags:
+        - Functions
+      parameters:
+        - in: path
+          name: functionId
+          schema:
+            type: string
+            description: Id qualificado da Function, como o catálogo publica
+              (`wallet.portfolio.consolidated`).
+          required: true
+          description: Id qualificado da Function, como o catálogo em `GET
+            {base}/functions` a publica.
+      summary: Spec de uma Function
+      description: "O contrato executável: sujeito aceito, `input_schema`,
+        `output_schema`, forma temporal e corte, paginação, autoridade e
+        estabilidade."
+      x-domain: advisor
+      x-lifecycle: protocol
+  /v1/advisor/functions/{functionId}/execute:
+    post:
+      responses:
+        "200":
+          description: Resultado da execução
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FunctionExecution"
+        default:
+          description: Erro (RFC 9457 application/problem+json)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+      operationId: advisorExecuteFunction
+      tags:
+        - Functions
+      parameters:
+        - in: path
+          name: functionId
+          schema:
+            type: string
+            description: Id qualificado da Function, como o catálogo publica
+              (`wallet.portfolio.consolidated`).
+          required: true
+          description: Id qualificado da Function, como o catálogo em `GET
+            {base}/functions` a publica.
+      summary: Executa uma Function
+      description: "Executa a Function no sujeito informado (`entity_id` do recurso)
+        com o `input` do spec. `at` aplica o corte temporal no campo que o spec
+        declara. Recusas trazem `details.code`: `subject_required`,
+        `subject_not_found`, `temporal_cut_unsupported`, `invalid_input`,
+        `scope_missing`."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                subject:
+                  type: object
+                  properties:
+                    entity_id:
+                      type: string
+                      description: Id publicado do objeto (`pub_…`) ou do recurso do módulo.
+                    resolve:
+                      type: string
+                      description: "Texto para resolver quando não há id: ticker, CNPJ, ISIN, código
+                        ou nome."
+                    kind:
+                      type: string
+                      description: Estreita a resolução ao tipo.
+                    subkind:
+                      type: string
+                      description: "Recorta dentro do tipo: fii, fidc, debenture, bdr."
+                  description: "O sujeito da Function: `entity_id` ou `resolve` (com `kind`).
+                    Omita nas Functions sem sujeito."
+                input:
+                  type: object
+                  additionalProperties: {}
+                  description: Os parâmetros da função, conforme `input_schema`.
+                at:
+                  type: string
+                  description: Corte temporal ISO (AAAA-MM-DD); recusado quando a função só
+                    responde o vigente.
+                series:
+                  type: string
+                  description: Papel escolhido quando o grão é por papel e o sujeito tem vários.
+      x-domain: advisor
+      x-lifecycle: protocol
+x-functions:
+  - id: advisor.me.get
+    module: databolsa.advisor
+    domain: advisor
+    title: Identidade do chamador e organizações acessíveis
+    subject:
+      mode: none
+    lifecycle: default
+    stability: stable
+    host: module
+    temporal:
+      shape: snapshot
+      cut: null
+    pagination: none
+    scopes: []
+    input:
+      $ref: "#/components/schemas/FunctionInput_advisor_me_get"
+    output:
+      $ref: "#/components/schemas/FunctionOutput_advisor_me_get"
+  - id: advisor.organization.get
+    module: databolsa.advisor
+    domain: advisor
+    title: Cadastro da organização
+    subject:
+      mode: none
+    lifecycle: default
+    stability: stable
+    host: module
+    temporal:
+      shape: snapshot
+      cut: null
+    pagination: none
+    scopes:
+      - advisor.clients.read
+      - advisor.clients.write
+      - advisor.portfolios.read
+      - advisor.portfolios.write
+      - advisor.org.manage
+    input:
+      $ref: "#/components/schemas/FunctionInput_advisor_organization_get"
+    output:
+      $ref: "#/components/schemas/FunctionOutput_advisor_organization_get"
+  - id: advisor.license.get
+    module: databolsa.advisor
+    domain: advisor
+    title: Licença e limites vigentes
+    subject:
+      mode: none
+    lifecycle: default
+    stability: stable
+    host: module
+    temporal:
+      shape: snapshot
+      cut: null
+    pagination: none
+    scopes:
+      - advisor.clients.read
+      - advisor.clients.write
+      - advisor.portfolios.read
+      - advisor.portfolios.write
+      - advisor.org.manage
+    input:
+      $ref: "#/components/schemas/FunctionInput_advisor_license_get"
+    output:
+      $ref: "#/components/schemas/FunctionOutput_advisor_license_get"
+  - id: advisor.members.list
+    module: databolsa.advisor
+    domain: advisor
+    title: Assentos da organização
+    subject:
+      mode: none
+    lifecycle: default
+    stability: stable
+    host: module
+    temporal:
+      shape: snapshot
+      cut: null
+    pagination: none
+    scopes:
+      - advisor.clients.read
+      - advisor.clients.write
+      - advisor.portfolios.read
+      - advisor.portfolios.write
+      - advisor.org.manage
+    input:
+      $ref: "#/components/schemas/FunctionInput_advisor_members_list"
+    output:
+      $ref: "#/components/schemas/FunctionOutput_advisor_members_list"
+  - id: advisor.invitations.list
+    module: databolsa.advisor
+    domain: advisor
+    title: Convites da organização
+    subject:
+      mode: none
+    lifecycle: default
+    stability: stable
+    host: module
+    temporal:
+      shape: snapshot
+      cut: null
+    pagination: none
+    scopes:
+      - advisor.org.manage
+    input:
+      $ref: "#/components/schemas/FunctionInput_advisor_invitations_list"
+    output:
+      $ref: "#/components/schemas/FunctionOutput_advisor_invitations_list"
+  - id: advisor.overview.get
+    module: databolsa.advisor
+    domain: advisor
+    title: Visão geral da organização
+    subject:
+      mode: none
+    lifecycle: default
+    stability: stable
+    host: module
+    temporal:
+      shape: snapshot
+      cut: null
+    pagination: none
+    scopes:
+      - advisor.clients.read
+      - advisor.clients.write
+      - advisor.portfolios.read
+      - advisor.portfolios.write
+      - advisor.org.manage
+    input:
+      $ref: "#/components/schemas/FunctionInput_advisor_overview_get"
+    output:
+      $ref: "#/components/schemas/FunctionOutput_advisor_overview_get"
+  - id: advisor.audit.list
+    module: databolsa.advisor
+    domain: advisor
+    title: Trilha de auditoria
+    subject:
+      mode: none
+    lifecycle: default
+    stability: stable
+    host: module
+    temporal:
+      shape: event
+      cut: null
+    pagination: cursor
+    scopes:
+      - advisor.clients.read
+      - advisor.clients.write
+      - advisor.portfolios.read
+      - advisor.portfolios.write
+      - advisor.org.manage
+    input:
+      $ref: "#/components/schemas/FunctionInput_advisor_audit_list"
+    output:
+      $ref: "#/components/schemas/FunctionOutput_advisor_audit_list"
+  - id: advisor.families.list
+    module: databolsa.advisor
+    domain: advisor
+    title: Famílias da organização
+    subject:
+      mode: none
+    lifecycle: default
+    stability: stable
+    host: module
+    temporal:
+      shape: snapshot
+      cut: null
+    pagination: none
+    scopes:
+      - advisor.clients.read
+      - advisor.clients.write
+    input:
+      $ref: "#/components/schemas/FunctionInput_advisor_families_list"
+    output:
+      $ref: "#/components/schemas/FunctionOutput_advisor_families_list"
+  - id: advisor.clients.list
+    module: databolsa.advisor
+    domain: advisor
+    title: Clientes visíveis ao chamador
+    subject:
+      mode: none
+    lifecycle: default
+    stability: stable
+    host: module
+    temporal:
+      shape: snapshot
+      cut: null
+    pagination: none
+    scopes:
+      - advisor.clients.read
+      - advisor.clients.write
+    input:
+      $ref: "#/components/schemas/FunctionInput_advisor_clients_list"
+    output:
+      $ref: "#/components/schemas/FunctionOutput_advisor_clients_list"
+  - id: advisor.client.get
+    module: databolsa.advisor
+    domain: advisor
+    title: Ficha do cliente
+    subject:
+      mode: resource
+      type: advisor.client
+    lifecycle: default
+    stability: stable
+    host: module
+    temporal:
+      shape: snapshot
+      cut: null
+    pagination: none
+    scopes:
+      - advisor.clients.read
+      - advisor.clients.write
+    input:
+      $ref: "#/components/schemas/FunctionInput_advisor_client_get"
+    output:
+      $ref: "#/components/schemas/FunctionOutput_advisor_client_get"
+  - id: advisor.client.history
+    module: databolsa.advisor
+    domain: advisor
+    title: Evolução e retornos consolidados do cliente
+    subject:
+      mode: resource
+      type: advisor.client
+    lifecycle: default
+    stability: stable
+    host: module
+    temporal:
+      shape: series
+      cut: null
+    pagination: none
+    scopes:
+      - advisor.clients.read
+      - advisor.clients.write
+    input:
+      $ref: "#/components/schemas/FunctionInput_advisor_client_history"
+    output:
+      $ref: "#/components/schemas/FunctionOutput_advisor_client_history"
+  - id: advisor.client_portfolios.list
+    module: databolsa.advisor
+    domain: advisor
+    title: Carteiras de um cliente
+    subject:
+      mode: resource
+      type: advisor.client
+    lifecycle: default
+    stability: stable
+    host: module
+    temporal:
+      shape: snapshot
+      cut: null
+    pagination: none
+    scopes:
+      - advisor.clients.read
+      - advisor.clients.write
+    input:
+      $ref: "#/components/schemas/FunctionInput_advisor_client_portfolios_list"
+    output:
+      $ref: "#/components/schemas/FunctionOutput_advisor_client_portfolios_list"
+  - id: advisor.client_portfolio.get
+    module: databolsa.advisor
+    domain: advisor
+    title: Posições e valorização da carteira
+    subject:
+      mode: resource
+      type: advisor.client_portfolio
+    lifecycle: default
+    stability: stable
+    host: module
+    temporal:
+      shape: snapshot
+      cut: null
+    pagination: none
+    scopes:
+      - advisor.portfolios.read
+      - advisor.portfolios.write
+    input:
+      $ref: "#/components/schemas/FunctionInput_advisor_client_portfolio_get"
+    output:
+      $ref: "#/components/schemas/FunctionOutput_advisor_client_portfolio_get"
+  - id: advisor.client_portfolio.history
+    module: databolsa.advisor
+    domain: advisor
+    title: Evolução e retornos da carteira
+    subject:
+      mode: resource
+      type: advisor.client_portfolio
+    lifecycle: default
+    stability: stable
+    host: module
+    temporal:
+      shape: series
+      cut: null
+    pagination: none
+    scopes:
+      - advisor.portfolios.read
+      - advisor.portfolios.write
+    input:
+      $ref: "#/components/schemas/FunctionInput_advisor_client_portfolio_history"
+    output:
+      $ref: "#/components/schemas/FunctionOutput_advisor_client_portfolio_history"
+  - id: advisor.client_portfolio.ledger
+    module: databolsa.advisor
+    domain: advisor
+    title: Ativos e lançamentos da carteira
+    subject:
+      mode: resource
+      type: advisor.client_portfolio
+    lifecycle: default
+    stability: stable
+    host: module
+    temporal:
+      shape: snapshot
+      cut: null
+    pagination: none
+    scopes:
+      - advisor.portfolios.read
+      - advisor.portfolios.write
+    input:
+      $ref: "#/components/schemas/FunctionInput_advisor_client_portfolio_ledger"
+    output:
+      $ref: "#/components/schemas/FunctionOutput_advisor_client_portfolio_ledger"
+x-actions:
+  - id: advisor.invitation.accept
+    module: databolsa.advisor
+    domain: advisor
+    title: Aceitar convite de organização
+    resource:
+      type: advisor.invitation
+    scopes: []
+    confirmation: none
+    idempotency: natural
+    lifecycle: default
+    audit_event: member.join
+    input:
+      $ref: "#/components/schemas/ActionInput_advisor_invitation_accept"
+    output:
+      $ref: "#/components/schemas/ActionOutput_advisor_invitation_accept"
+  - id: advisor.organization.update
+    module: databolsa.advisor
+    domain: advisor
+    title: Atualizar nome e configurações da organização
+    resource:
+      type: advisor.organization
+    scopes:
+      - advisor.org.manage
+    confirmation: conditional
+    idempotency: natural
+    lifecycle: default
+    audit_event: org.update
+    input:
+      $ref: "#/components/schemas/ActionInput_advisor_organization_update"
+    output:
+      $ref: "#/components/schemas/ActionOutput_advisor_organization_update"
+  - id: advisor.seat.assign
+    module: databolsa.advisor
+    domain: advisor
+    title: Atribuir assento a um membro da organização
+    resource:
+      type: advisor.member
+    scopes:
+      - advisor.org.manage
+    confirmation: conditional
+    idempotency: key
+    lifecycle: default
+    audit_event: member.assign
+    input:
+      $ref: "#/components/schemas/ActionInput_advisor_seat_assign"
+    output:
+      $ref: "#/components/schemas/ActionOutput_advisor_seat_assign"
+  - id: advisor.member.update
+    module: databolsa.advisor
+    domain: advisor
+    title: Atualizar papel, nome ou situação de um membro
+    resource:
+      type: advisor.member
+    scopes:
+      - advisor.org.manage
+    confirmation: conditional
+    idempotency: natural
+    lifecycle: default
+    audit_event: member.update
+    input:
+      $ref: "#/components/schemas/ActionInput_advisor_member_update"
+    output:
+      $ref: "#/components/schemas/ActionOutput_advisor_member_update"
+  - id: advisor.invitation.create
+    module: databolsa.advisor
+    domain: advisor
+    title: Convidar membro por e-mail
+    resource:
+      type: advisor.invitation
+    scopes:
+      - advisor.org.manage
+    confirmation: conditional
+    idempotency: key
+    lifecycle: default
+    audit_event: member.invite
+    input:
+      $ref: "#/components/schemas/ActionInput_advisor_invitation_create"
+    output:
+      $ref: "#/components/schemas/ActionOutput_advisor_invitation_create"
+  - id: advisor.invitation.revoke
+    module: databolsa.advisor
+    domain: advisor
+    title: Revogar convite pendente
+    resource:
+      type: advisor.invitation
+    scopes:
+      - advisor.org.manage
+    confirmation: required
+    idempotency: natural
+    lifecycle: default
+    audit_event: member.invite.revoke
+    input:
+      $ref: "#/components/schemas/ActionInput_advisor_invitation_revoke"
+    output:
+      $ref: "#/components/schemas/ActionOutput_advisor_invitation_revoke"
+  - id: advisor.family.create
+    module: databolsa.advisor
+    domain: advisor
+    title: Criar família
+    resource:
+      type: advisor.family
+    scopes:
+      - advisor.clients.write
+    confirmation: conditional
+    idempotency: key
+    lifecycle: default
+    audit_event: family.create
+    input:
+      $ref: "#/components/schemas/ActionInput_advisor_family_create"
+    output:
+      $ref: "#/components/schemas/ActionOutput_advisor_family_create"
+  - id: advisor.client.create
+    module: databolsa.advisor
+    domain: advisor
+    title: Cadastrar cliente
+    resource:
+      type: advisor.client
+    scopes:
+      - advisor.clients.write
+    confirmation: conditional
+    idempotency: key
+    lifecycle: default
+    audit_event: client.create
+    input:
+      $ref: "#/components/schemas/ActionInput_advisor_client_create"
+    output:
+      $ref: "#/components/schemas/ActionOutput_advisor_client_create"
+  - id: advisor.client.update
+    module: databolsa.advisor
+    domain: advisor
+    title: Atualizar cadastro ou situação do cliente
+    resource:
+      type: advisor.client
+    scopes:
+      - advisor.clients.write
+    confirmation: conditional
+    idempotency: natural
+    lifecycle: default
+    audit_event: client.update
+    input:
+      $ref: "#/components/schemas/ActionInput_advisor_client_update"
+    output:
+      $ref: "#/components/schemas/ActionOutput_advisor_client_update"
+  - id: advisor.client.delete
+    module: databolsa.advisor
+    domain: advisor
+    title: Excluir cliente
+    resource:
+      type: advisor.client
+    scopes:
+      - advisor.clients.write
+    confirmation: required
+    idempotency: natural
+    lifecycle: default
+    audit_event: client.delete
+    input:
+      $ref: "#/components/schemas/ActionInput_advisor_client_delete"
+    output:
+      $ref: "#/components/schemas/ActionOutput_advisor_client_delete"
+  - id: advisor.client_assignment.set
+    module: databolsa.advisor
+    domain: advisor
+    title: Definir assessor responsável pelo cliente
+    resource:
+      type: advisor.client
+    scopes:
+      - advisor.clients.write
+    confirmation: conditional
+    idempotency: natural
+    lifecycle: default
+    audit_event: client.assign
+    input:
+      $ref: "#/components/schemas/ActionInput_advisor_client_assignment_set"
+    output:
+      $ref: "#/components/schemas/ActionOutput_advisor_client_assignment_set"
+  - id: advisor.client_profile.update
+    module: databolsa.advisor
+    domain: advisor
+    title: Atualizar objetivos, restrições e contexto do cliente
+    resource:
+      type: advisor.client_profile
+    scopes:
+      - advisor.clients.write
+    confirmation: conditional
+    idempotency: natural
+    lifecycle: default
+    audit_event: client.profile.update
+    input:
+      $ref: "#/components/schemas/ActionInput_advisor_client_profile_update"
+    output:
+      $ref: "#/components/schemas/ActionOutput_advisor_client_profile_update"
+  - id: advisor.client_portfolio.create
+    module: databolsa.advisor
+    domain: advisor
+    title: Criar carteira para um cliente
+    resource:
+      type: advisor.client_portfolio
+    scopes:
+      - advisor.portfolios.write
+    confirmation: conditional
+    idempotency: key
+    lifecycle: default
+    audit_event: portfolio.create
+    input:
+      $ref: "#/components/schemas/ActionInput_advisor_client_portfolio_create"
+    output:
+      $ref: "#/components/schemas/ActionOutput_advisor_client_portfolio_create"
+  - id: advisor.client_portfolio.delete
+    module: databolsa.advisor
+    domain: advisor
+    title: Remover carteira do cliente
+    resource:
+      type: advisor.client_portfolio
+    scopes:
+      - advisor.portfolios.write
+    confirmation: required
+    idempotency: natural
+    lifecycle: default
+    audit_event: portfolio.delete
+    input:
+      $ref: "#/components/schemas/ActionInput_advisor_client_portfolio_delete"
+    output:
+      $ref: "#/components/schemas/ActionOutput_advisor_client_portfolio_delete"
+  - id: advisor.client_portfolio.import
+    module: databolsa.advisor
+    domain: advisor
+    title: Importar planilha no ledger da carteira
+    resource:
+      type: advisor.client_portfolio
+    scopes:
+      - advisor.portfolios.write
+    confirmation: required
+    idempotency: key
+    lifecycle: default
+    audit_event: portfolio.import
+    input:
+      $ref: "#/components/schemas/ActionInput_advisor_client_portfolio_import"
+    output:
+      $ref: "#/components/schemas/ActionOutput_advisor_client_portfolio_import"
+  - id: advisor.client_portfolio_asset.add
+    module: databolsa.advisor
+    domain: advisor
+    title: Adicionar ativo à carteira
+    resource:
+      type: advisor.client_portfolio
+    scopes:
+      - advisor.portfolios.write
+    confirmation: conditional
+    idempotency: key
+    lifecycle: default
+    audit_event: portfolio.asset.add
+    input:
+      $ref: "#/components/schemas/ActionInput_advisor_client_portfolio_asset_add"
+    output:
+      $ref: "#/components/schemas/ActionOutput_advisor_client_portfolio_asset_add"
+  - id: advisor.client_portfolio_asset.remove
+    module: databolsa.advisor
+    domain: advisor
+    title: Remover ativo da carteira
+    resource:
+      type: advisor.client_portfolio
+    scopes:
+      - advisor.portfolios.write
+    confirmation: required
+    idempotency: natural
+    lifecycle: default
+    audit_event: portfolio.asset.remove
+    input:
+      $ref: "#/components/schemas/ActionInput_advisor_client_portfolio_asset_remove"
+    output:
+      $ref: "#/components/schemas/ActionOutput_advisor_client_portfolio_asset_remove"
+  - id: advisor.client_portfolio_transaction.add
+    module: databolsa.advisor
+    domain: advisor
+    title: Lançar transação no ledger do ativo
+    resource:
+      type: advisor.client_portfolio_transaction
+    scopes:
+      - advisor.portfolios.write
+    confirmation: required
+    idempotency: key
+    lifecycle: default
+    audit_event: portfolio.tx.add
+    input:
+      $ref: "#/components/schemas/ActionInput_advisor_client_portfolio_transaction_ad\
+        d"
+    output:
+      $ref: "#/components/schemas/ActionOutput_advisor_client_portfolio_transaction_a\
+        dd"
+  - id: advisor.client_portfolio_transaction.delete
+    module: databolsa.advisor
+    domain: advisor
+    title: Remover lançamento do ledger
+    resource:
+      type: advisor.client_portfolio_transaction
+    scopes:
+      - advisor.portfolios.write
+    confirmation: required
+    idempotency: natural
+    lifecycle: default
+    audit_event: portfolio.tx.delete
+    input:
+      $ref: "#/components/schemas/ActionInput_advisor_client_portfolio_transaction_de\
+        lete"
+    output:
+      $ref: "#/components/schemas/ActionOutput_advisor_client_portfolio_transaction_d\
+        elete"
+x-profiles:
+  default:
+    description: "A superfície INICIAL de Advisor: o catálogo, o spec e a execução
+      de Functions (leituras) e Actions (escritas) — sete tools que alcançam
+      tudo o que o módulo faz: descubra pelo catálogo, leia o spec e execute
+      pelo id."
+    domains:
+      - advisor
+    lifecycles:
+      - protocol
+  full:
+    description: Todo o contrato de Advisor. Igual ao `default` quando o módulo só
+      publica o protocolo.
+    domains:
+      - advisor
