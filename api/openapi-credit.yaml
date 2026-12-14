@@ -1,0 +1,3569 @@
+openapi: 3.1.0
+info:
+  title: DataBolsa Credit Desk API
+  description: >-
+    Camada de trabalho do DataBolsa para mesas de crédito privado: watchlists de
+    classes de FIDC,
+
+    grade de acompanhamento, notas, alertas e limiares extraídos de regulamento.
+
+
+    O contrato é o PROTOCOLO do módulo: Functions (leituras) e Actions
+    (escritas) chamadas
+
+    por id, cada uma com catálogo, spec e execução. Não há rota especializada
+    por recurso —
+
+    `GET /v1/desk/functions` e `GET /v1/desk/actions` enumeram tudo o que a mesa
+    faz.
+
+
+    Convenções:
+
+    - Autenticação por credencial pessoal de membro (sessão ou chave
+    `db_live_`).
+
+    - Todo recurso vive dentro de uma mesa; recurso fora do seu escopo responde
+    404.
+
+    - Licença vencida responde 402 (`code: license_required`) nas escritas;
+    leituras seguem abertas.
+
+    - Razões (inadimplência, alavancagem) viajam como FRAÇÃO (0,0445 = 4,45%);
+    participação de
+      cedente viaja como PERCENTUAL (90 = 90%), preservando a unidade da fonte.
+    - Ausência de dado é `null`, nunca zero.
+
+    - Erros seguem RFC 9457 (`application/problem+json`).
+
+    - Toda escrita entra na trilha de auditoria da mesa.
+  version: 4.4.1
+  contact:
+    name: DataBolsa
+servers:
+  - url: https://api.databolsa.com
+    description: Produção
+security:
+  - bearerApiKey: []
+components:
+  securitySchemes:
+    bearerApiKey:
+      type: http
+      scheme: bearer
+  schemas:
+    CapabilityDescriptor:
+      type: object
+      properties:
+        id:
+          type: string
+          description: "Id qualificado e estável: `market.indicators.latest`,
+            `wallet.portfolio.create`, `getObjectFacts`."
+        type:
+          type: string
+          enum:
+            - primitive
+            - function
+            - action
+            - system
+          description: "`primitive` é uma operação de Objects (a álgebra do grafo);
+            `function` é cálculo ou composição executável por `POST
+            /v1/functions/{id}/execute`; `action` é escrita de um módulo, com
+            preview e confirmação; `system` é saúde, catálogo e resolução de
+            capacidades."
+        module:
+          type: string
+          description: "Módulo responsável: `core` ou o id da extensão
+            (`databolsa.wallet`)."
+        domain:
+          type: string
+          description: "O assunto: o primeiro segmento do id (`market`, `credit`,
+            `wallet`) ou, nas primitivas, o grupo (`objects`, `system`)."
+        title:
+          type: string
+        description:
+          type: string
+          description: O que a capacidade devolve ou faz, em uma ou duas frases.
+        criterio:
+          type: string
+          description: Quando escolher esta capacidade em vez das primitivas de Objects.
+        subject:
+          oneOf:
+            - type: object
+              properties:
+                mode:
+                  type: string
+                  const: object
+                kinds:
+                  type: array
+                  items:
+                    type: string
+                    enum:
+                      - company
+                      - equity_security
+                      - fund
+                      - service_provider
+                      - instrument
+                      - index
+                      - crypto_asset
+                      - commodity
+                      - country
+                      - indicator
+                      - data_series
+                      - offering
+                      - fund_share_class
+                      - market_event
+                      - role
+                      - sector
+                      - securitization
+                      - norm
+                      - person
+                    description: Tipo canônico do objeto. `equity_security` é o papel, separado de
+                      `company`; `securitization` é a emissão, separada da série
+                      negociável (`instrument`); e `fund_share_class` é a
+                      subclasse, separada da classe com CNPJ (`fund`).
+                      `indicator` representa o conceito medido, enquanto
+                      `data_series` representa uma publicação ou cálculo
+                      específico. `offering`, `market_event` e `norm` são
+                      objetos porque possuem identidade, atributos e relações
+                      próprias. `person` é a pessoa física nomeada em papel
+                      regulado (administrador, conselheiro, acionista
+                      relevante), chaveada por `person_key`, um hash
+                      irreversível; o documento nunca é publicado.
+                  minItems: 1
+                  description: Tipos de objeto que a capacidade aceita como sujeito.
+                subkinds:
+                  type: array
+                  items:
+                    type: string
+                  description: "Quando só um subtipo tem a capacidade (ex.: `fidc`)."
+                grain:
+                  type: string
+                  enum:
+                    - object
+                    - paper
+                  description: "O TETO do grão: `paper` diz que algum tipo responde por papel e
+                    pode exigir `series` (uma companhia com dois papéis); no
+                    próprio papel o mesmo capítulo é de objeto."
+              required:
+                - mode
+                - kinds
+                - grain
+            - type: object
+              properties:
+                mode:
+                  type: string
+                  const: none
+              required:
+                - mode
+            - type: object
+              properties:
+                mode:
+                  type: string
+                  const: resource
+                type:
+                  type: string
+                  description: "Tipo do recurso do módulo que a Action altera (ex.:
+                    `wallet.portfolio`)."
+              required:
+                - mode
+                - type
+        lifecycle:
+          type: string
+          enum:
+            - default
+            - preview
+            - deprecated
+        stability:
+          type: string
+          enum:
+            - stable
+            - preview
+        scopes:
+          type: array
+          items:
+            type: string
+          description: Scopes que a credencial precisa carregar.
+        confirmation:
+          type: string
+          enum:
+            - required
+            - conditional
+            - none
+        execute:
+          type: object
+          properties:
+            method:
+              type: string
+              enum:
+                - GET
+                - POST
+            path:
+              type: string
+          required:
+            - method
+            - path
+          description: Rota de execução (Functions e Actions) ou de leitura (primitivas).
+        describe:
+          type: string
+          description: Rota que devolve o spec completo, com schemas.
+        legacy_operation:
+          type: string
+          description: Operação do contrato que ainda serve o mesmo, enquanto a migração
+            não fecha.
+      required:
+        - id
+        - type
+        - module
+        - domain
+        - title
+        - description
+        - subject
+        - lifecycle
+        - stability
+        - scopes
+        - describe
+    Problem:
+      type: object
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        details:
+          type: object
+          additionalProperties: {}
+          description: O erro em forma LEGÍVEL POR PROGRAMA (membro de extensão do RFC
+            9457). `detail` é a frase humana e pode mudar; o que um cliente
+            precisa decidir por ele mora aqui — `code` (`not_found`, `split`,
+            `budget_exceeded`…), `successors` num 409 de cisão, os números
+            recebidos e os tetos num 422 de orçamento.
+      required:
+        - type
+        - title
+        - status
+    ActionDescriptor:
+      type: object
+      properties:
+        id:
+          type: string
+          description: "Id qualificado e estável: `market.indicators.latest`,
+            `wallet.portfolio.create`, `getObjectFacts`."
+        type:
+          type: string
+          const: action
+        module:
+          type: string
+          description: "Módulo responsável: `core` ou o id da extensão
+            (`databolsa.wallet`)."
+        domain:
+          type: string
+          description: "O assunto: o primeiro segmento do id (`market`, `credit`,
+            `wallet`) ou, nas primitivas, o grupo (`objects`, `system`)."
+        title:
+          type: string
+        description:
+          type: string
+          description: O que a capacidade devolve ou faz, em uma ou duas frases.
+        criterio:
+          type: string
+          description: Quando escolher esta capacidade em vez das primitivas de Objects.
+        subject:
+          oneOf:
+            - type: object
+              properties:
+                mode:
+                  type: string
+                  const: object
+                kinds:
+                  type: array
+                  items:
+                    type: string
+                    enum:
+                      - company
+                      - equity_security
+                      - fund
+                      - service_provider
+                      - instrument
+                      - index
+                      - crypto_asset
+                      - commodity
+                      - country
+                      - indicator
+                      - data_series
+                      - offering
+                      - fund_share_class
+                      - market_event
+                      - role
+                      - sector
+                      - securitization
+                      - norm
+                      - person
+                    description: Tipo canônico do objeto. `equity_security` é o papel, separado de
+                      `company`; `securitization` é a emissão, separada da série
+                      negociável (`instrument`); e `fund_share_class` é a
+                      subclasse, separada da classe com CNPJ (`fund`).
+                      `indicator` representa o conceito medido, enquanto
+                      `data_series` representa uma publicação ou cálculo
+                      específico. `offering`, `market_event` e `norm` são
+                      objetos porque possuem identidade, atributos e relações
+                      próprias. `person` é a pessoa física nomeada em papel
+                      regulado (administrador, conselheiro, acionista
+                      relevante), chaveada por `person_key`, um hash
+                      irreversível; o documento nunca é publicado.
+                  minItems: 1
+                  description: Tipos de objeto que a capacidade aceita como sujeito.
+                subkinds:
+                  type: array
+                  items:
+                    type: string
+                  description: "Quando só um subtipo tem a capacidade (ex.: `fidc`)."
+                grain:
+                  type: string
+                  enum:
+                    - object
+                    - paper
+                  description: "O TETO do grão: `paper` diz que algum tipo responde por papel e
+                    pode exigir `series` (uma companhia com dois papéis); no
+                    próprio papel o mesmo capítulo é de objeto."
+              required:
+                - mode
+                - kinds
+                - grain
+            - type: object
+              properties:
+                mode:
+                  type: string
+                  const: none
+              required:
+                - mode
+            - type: object
+              properties:
+                mode:
+                  type: string
+                  const: resource
+                type:
+                  type: string
+                  description: "Tipo do recurso do módulo que a Action altera (ex.:
+                    `wallet.portfolio`)."
+              required:
+                - mode
+                - type
+        lifecycle:
+          type: string
+          enum:
+            - default
+            - preview
+            - deprecated
+        stability:
+          type: string
+          enum:
+            - stable
+            - preview
+        scopes:
+          type: array
+          items:
+            type: string
+          description: Scopes que a credencial precisa carregar.
+        confirmation:
+          type: string
+          enum:
+            - required
+            - conditional
+            - none
+          description: "`required` exige `confirmed: true` no execute; `conditional` exige
+            quando o preview traz `warnings`; `none` executa direto."
+        execute:
+          type: object
+          properties:
+            method:
+              type: string
+              enum:
+                - GET
+                - POST
+            path:
+              type: string
+          required:
+            - method
+            - path
+          description: Rota de execução (Functions e Actions) ou de leitura (primitivas).
+        describe:
+          type: string
+          description: Rota que devolve o spec completo, com schemas.
+        legacy_operation:
+          type: string
+          description: Operação do contrato que ainda serve o mesmo, enquanto a migração
+            não fecha.
+        version:
+          type: number
+          const: 1
+        preview:
+          type: boolean
+          description: Se `POST …/preview` existe para esta Action.
+        idempotency:
+          type: string
+          enum:
+            - key
+            - natural
+          description: "`key` aceita `idempotency_key` e repete a resposta da primeira
+            execução; `natural` já é idempotente pelo próprio efeito."
+        effects:
+          type: array
+          items:
+            type: string
+          description: Efeitos colaterais, um por frase.
+        audit_event:
+          type: string
+        input_schema:
+          type: object
+          additionalProperties: {}
+        output_schema:
+          type: object
+          additionalProperties: {}
+        preview_schema:
+          type:
+            - object
+            - "null"
+          additionalProperties: {}
+          description: Forma do `changes` da prévia, quando a Action a promete; `null`
+            quando ela não promete forma.
+        preview_path:
+          type:
+            - string
+            - "null"
+      required:
+        - id
+        - type
+        - module
+        - domain
+        - title
+        - description
+        - subject
+        - lifecycle
+        - stability
+        - scopes
+        - confirmation
+        - describe
+        - version
+        - preview
+        - idempotency
+        - effects
+        - audit_event
+        - input_schema
+        - output_schema
+        - preview_schema
+        - preview_path
+    ActionPreview:
+      type: object
+      properties:
+        action:
+          type: string
+        summary:
+          type: string
+          description: O efeito em uma frase, para mostrar a quem confirma.
+        effects:
+          type: array
+          items:
+            type: string
+        target:
+          description: O recurso que seria alterado, como está hoje.
+        changes:
+          description: O que mudaria, no formato que `preview_schema` declara quando a
+            Action o promete.
+        warnings:
+          type: array
+          items:
+            type: string
+          default: []
+        requires_confirmation:
+          type: boolean
+      required:
+        - action
+        - summary
+        - effects
+        - warnings
+        - requires_confirmation
+    ActionExecution:
+      type: object
+      properties:
+        action:
+          type: string
+        result: {}
+        replayed:
+          type: boolean
+          description: true quando a resposta veio da primeira execução com a mesma
+            `idempotency_key`.
+        audit_event:
+          type: string
+      required:
+        - action
+        - replayed
+        - audit_event
+    FunctionDescriptor:
+      type: object
+      properties:
+        id:
+          type: string
+          description: "Id qualificado e estável: `market.indicators.latest`,
+            `wallet.portfolio.create`, `getObjectFacts`."
+        type:
+          type: string
+          const: function
+        module:
+          type: string
+          description: "Módulo responsável: `core` ou o id da extensão
+            (`databolsa.wallet`)."
+        domain:
+          type: string
+          description: "O assunto: o primeiro segmento do id (`market`, `credit`,
+            `wallet`) ou, nas primitivas, o grupo (`objects`, `system`)."
+        title:
+          type: string
+        description:
+          type: string
+          description: O que a capacidade devolve ou faz, em uma ou duas frases.
+        criterio:
+          type: string
+          description: Quando escolher esta capacidade em vez das primitivas de Objects.
+        subject:
+          oneOf:
+            - type: object
+              properties:
+                mode:
+                  type: string
+                  const: object
+                kinds:
+                  type: array
+                  items:
+                    type: string
+                    enum:
+                      - company
+                      - equity_security
+                      - fund
+                      - service_provider
+                      - instrument
+                      - index
+                      - crypto_asset
+                      - commodity
+                      - country
+                      - indicator
+                      - data_series
+                      - offering
+                      - fund_share_class
+                      - market_event
+                      - role
+                      - sector
+                      - securitization
+                      - norm
+                      - person
+                    description: Tipo canônico do objeto. `equity_security` é o papel, separado de
+                      `company`; `securitization` é a emissão, separada da série
+                      negociável (`instrument`); e `fund_share_class` é a
+                      subclasse, separada da classe com CNPJ (`fund`).
+                      `indicator` representa o conceito medido, enquanto
+                      `data_series` representa uma publicação ou cálculo
+                      específico. `offering`, `market_event` e `norm` são
+                      objetos porque possuem identidade, atributos e relações
+                      próprias. `person` é a pessoa física nomeada em papel
+                      regulado (administrador, conselheiro, acionista
+                      relevante), chaveada por `person_key`, um hash
+                      irreversível; o documento nunca é publicado.
+                  minItems: 1
+                  description: Tipos de objeto que a capacidade aceita como sujeito.
+                subkinds:
+                  type: array
+                  items:
+                    type: string
+                  description: "Quando só um subtipo tem a capacidade (ex.: `fidc`)."
+                grain:
+                  type: string
+                  enum:
+                    - object
+                    - paper
+                  description: "O TETO do grão: `paper` diz que algum tipo responde por papel e
+                    pode exigir `series` (uma companhia com dois papéis); no
+                    próprio papel o mesmo capítulo é de objeto."
+              required:
+                - mode
+                - kinds
+                - grain
+            - type: object
+              properties:
+                mode:
+                  type: string
+                  const: none
+              required:
+                - mode
+            - type: object
+              properties:
+                mode:
+                  type: string
+                  const: resource
+                type:
+                  type: string
+                  description: "Tipo do recurso do módulo que a Action altera (ex.:
+                    `wallet.portfolio`)."
+              required:
+                - mode
+                - type
+        lifecycle:
+          type: string
+          enum:
+            - default
+            - preview
+            - deprecated
+        stability:
+          type: string
+          enum:
+            - stable
+            - preview
+        scopes:
+          type: array
+          items:
+            type: string
+          description: Scopes que a credencial precisa carregar.
+        execute:
+          type: object
+          properties:
+            method:
+              type: string
+              enum:
+                - GET
+                - POST
+            path:
+              type: string
+          required:
+            - method
+            - path
+          description: Rota de execução (Functions e Actions) ou de leitura (primitivas).
+        describe:
+          type: string
+          description: Rota que devolve o spec completo, com schemas.
+        legacy_operation:
+          type: string
+          description: Operação do contrato que ainda serve o mesmo, enquanto a migração
+            não fecha.
+        version:
+          type: number
+          const: 1
+        temporal:
+          type: object
+          properties:
+            shape:
+              type: string
+              enum:
+                - series
+                - snapshot
+                - event
+                - static
+            cut:
+              type:
+                - string
+                - "null"
+              enum:
+                - at
+                - date
+                - to
+                - null
+          required:
+            - shape
+            - cut
+        pagination:
+          type: string
+          enum:
+            - cursor
+            - none
+        authority:
+          type: string
+          enum:
+            - canonical
+            - projected
+            - calculated
+        host:
+          type: string
+          enum:
+            - core
+            - hosted
+            - module
+        input_schema:
+          type: object
+          additionalProperties: {}
+          description: JSON Schema do `input` de `execute`.
+        output_schema:
+          type: object
+          additionalProperties: {}
+          description: JSON Schema do `result`.
+        orcamento:
+          type: object
+          properties:
+            calls:
+              type: integer
+          required:
+            - calls
+        example:
+          type: object
+          properties:
+            subject:
+              type: object
+              properties:
+                resolve:
+                  type: string
+                entity_id:
+                  type: string
+                kind:
+                  type: string
+            input:
+              type: object
+              additionalProperties: {}
+            series:
+              type: string
+            at:
+              type: string
+          description: Um corpo de `execute` típico, pronto para copiar.
+        prefer_objects_when:
+          type: string
+          description: Quando a primitiva de Objects responde mais barato que esta Function.
+        nota:
+          type: string
+        coverage:
+          $ref: "#/components/schemas/FunctionCoverage"
+          description: "Presente quando a Function cobre só parte dos sujeitos aceitos:
+            quantos já têm o dado."
+      required:
+        - id
+        - type
+        - module
+        - domain
+        - title
+        - description
+        - subject
+        - lifecycle
+        - stability
+        - scopes
+        - describe
+        - version
+        - temporal
+        - pagination
+        - authority
+        - host
+        - input_schema
+        - output_schema
+        - orcamento
+    FunctionCoverage:
+      type: object
+      properties:
+        covered:
+          type: integer
+          description: Sujeitos aceitos que já têm o dado.
+        eligible:
+          type: integer
+          description: Sujeitos aceitos pela Function (tipo e subtipo do `subject`).
+        as_of:
+          type:
+            - string
+            - "null"
+          description: Carga do serving em que a contagem foi feita.
+      required:
+        - covered
+        - eligible
+        - as_of
+    FunctionExecution:
+      type: object
+      properties:
+        function:
+          type: string
+        subject:
+          type:
+            - object
+            - "null"
+          properties:
+            id:
+              type: string
+            kind:
+              type: string
+            subkind:
+              type:
+                - string
+                - "null"
+            name:
+              type:
+                - string
+                - "null"
+            code:
+              type:
+                - string
+                - "null"
+              description: A chave pela qual o sujeito entrou (ticker, CNPJ, id do recurso).
+          required:
+            - id
+            - kind
+            - subkind
+            - name
+            - code
+        at:
+          type: string
+        result:
+          description: O resultado, conforme `output_schema` da função.
+      required:
+        - function
+        - subject
+    FunctionInput_credit_me_get:
+      type: object
+    FunctionOutput_credit_me_get:
+      type: object
+      properties:
+        user_id:
+          type:
+            - string
+            - "null"
+        email:
+          type:
+            - string
+            - "null"
+        name:
+          type:
+            - string
+            - "null"
+        organizations:
+          type: array
+          items:
+            type: object
+            properties:
+              org_id:
+                type: string
+              org_slug:
+                type: string
+              org_name:
+                type: string
+              role:
+                type: string
+                enum:
+                  - owner
+                  - admin
+                  - analyst
+                  - viewer
+              member_id:
+                type: string
+            required:
+              - org_id
+              - org_slug
+              - org_name
+              - role
+              - member_id
+      required:
+        - user_id
+        - email
+        - name
+        - organizations
+    FunctionInput_credit_organization_get:
+      type: object
+    FunctionOutput_credit_organization_get:
+      type: object
+      properties:
+        id:
+          type: string
+        slug:
+          type: string
+        name:
+          type: string
+        cnpj:
+          type:
+            - string
+            - "null"
+        cvm_registration:
+          type:
+            - string
+            - "null"
+        status:
+          type: string
+      required:
+        - id
+        - slug
+        - name
+        - cnpj
+        - cvm_registration
+        - status
+    FunctionInput_credit_license_get:
+      type: object
+    FunctionOutput_credit_license_get:
+      type: object
+      properties:
+        plan:
+          type:
+            - string
+            - "null"
+        seats_limit:
+          type: number
+          x-unit: count
+          x-dimension: count
+          x-scale: unit
+          x-period: none
+        watched_limit:
+          type:
+            - number
+            - "null"
+          x-unit: count
+          x-dimension: count
+          x-scale: unit
+          x-period: none
+        expires_at:
+          type:
+            - string
+            - "null"
+        expired:
+          type: boolean
+      required:
+        - plan
+        - seats_limit
+        - watched_limit
+        - expires_at
+        - expired
+    FunctionInput_credit_members_list:
+      type: object
+    FunctionOutput_credit_members_list:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              role:
+                type: string
+              display_name:
+                type:
+                  - string
+                  - "null"
+              status:
+                type: string
+              created_at:
+                type: string
+            required:
+              - id
+              - role
+              - display_name
+              - status
+              - created_at
+      required:
+        - data
+    FunctionInput_credit_invitations_list:
+      type: object
+    FunctionOutput_credit_invitations_list:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              email:
+                type: string
+              role:
+                type: string
+              status:
+                type: string
+              expires_at:
+                type: string
+            required:
+              - id
+              - email
+              - role
+              - status
+              - expires_at
+      required:
+        - data
+    FunctionInput_credit_audit_list:
+      type: object
+      properties:
+        entity_id:
+          type: string
+          description: Recorta por classe ou cedente (CNPJ).
+        cursor:
+          type: string
+          description: Cursor opaco de `meta.next_cursor` da página anterior.
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 200
+          description: Eventos por página (1–200).
+    FunctionOutput_credit_audit_list:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              action:
+                type: string
+              summary:
+                type:
+                  - string
+                  - "null"
+              via:
+                type: string
+              actor_member_id:
+                type:
+                  - string
+                  - "null"
+              actor_display_name:
+                type:
+                  - string
+                  - "null"
+              entity_type:
+                type:
+                  - string
+                  - "null"
+              entity_id:
+                type:
+                  - string
+                  - "null"
+              created_at:
+                type: string
+            required:
+              - id
+              - action
+              - summary
+              - via
+              - actor_member_id
+              - actor_display_name
+              - entity_type
+              - entity_id
+              - created_at
+        meta:
+          type: object
+          properties:
+            next_cursor:
+              type:
+                - string
+                - "null"
+            count:
+              type: number
+              x-unit: count
+              x-dimension: count
+              x-scale: unit
+              x-period: none
+          required:
+            - next_cursor
+            - count
+      required:
+        - data
+        - meta
+    FunctionInput_credit_watchlists_list:
+      type: object
+    FunctionOutput_credit_watchlists_list:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              slug:
+                type: string
+              name:
+                type: string
+              description:
+                type:
+                  - string
+                  - "null"
+              kind:
+                type: string
+              item_count:
+                type: number
+                x-unit: count
+                x-dimension: count
+                x-scale: unit
+                x-period: none
+            required:
+              - id
+              - slug
+              - name
+              - description
+              - kind
+              - item_count
+      required:
+        - data
+    FunctionInput_credit_watchlist_items:
+      type: object
+    FunctionOutput_credit_watchlist_items:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            type: object
+            properties:
+              cnpj:
+                type: string
+              entity_kind:
+                type: string
+              label:
+                type:
+                  - string
+                  - "null"
+              relation:
+                type: string
+              position:
+                type: number
+            required:
+              - cnpj
+              - entity_kind
+              - label
+              - relation
+              - position
+      required:
+        - data
+    FunctionInput_credit_watchlist_board:
+      type: object
+    FunctionOutput_credit_watchlist_board:
+      type: object
+      properties:
+        watchlist:
+          type: object
+          properties:
+            id:
+              type: string
+            slug:
+              type: string
+            name:
+              type: string
+            kind:
+              type: string
+          required:
+            - id
+            - slug
+            - name
+            - kind
+        latest_competence:
+          type:
+            - string
+            - "null"
+          description: Competência mais recente do informe no mercado (YYYY-MM-DD).
+        columns:
+          type: array
+          items:
+            type: object
+            properties:
+              metric:
+                type: string
+              label:
+                type: string
+              unit:
+                type: string
+              help:
+                type: string
+            required:
+              - metric
+              - label
+              - unit
+              - help
+        rows:
+          type: array
+          items:
+            type: object
+            properties:
+              cnpj:
+                type: string
+              entity_kind:
+                type: string
+              relation:
+                type: string
+                description: "`own` (a casa gere ou originou) ou `tracked`."
+              label:
+                type:
+                  - string
+                  - "null"
+              name:
+                type:
+                  - string
+                  - "null"
+              reference_date:
+                type:
+                  - string
+                  - "null"
+              unknown:
+                type: boolean
+                description: True quando o informe não conhece este CNPJ — diferente de conhecer
+                  e estar atrasado.
+              cells:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    metric:
+                      type: string
+                    value:
+                      type:
+                        - number
+                        - "null"
+                      x-unit: native
+                    unit:
+                      type: string
+                  required:
+                    - metric
+                    - value
+                    - unit
+            required:
+              - cnpj
+              - entity_kind
+              - relation
+              - label
+              - name
+              - reference_date
+              - unknown
+              - cells
+      required:
+        - watchlist
+        - latest_competence
+        - columns
+        - rows
+    FunctionInput_credit_grid_get:
+      type: object
+    FunctionOutput_credit_grid_get:
+      type: object
+      properties:
+        columns:
+          type: array
+          items:
+            type: object
+            properties:
+              metric:
+                type: string
+              position:
+                type: number
+            required:
+              - metric
+              - position
+        catalog:
+          type: array
+          items:
+            type: object
+            properties:
+              metric:
+                type: string
+              label:
+                type: string
+              unit:
+                type: string
+              help:
+                type: string
+            required:
+              - metric
+              - label
+              - unit
+              - help
+      required:
+        - columns
+        - catalog
+    FunctionInput_credit_alerts_list:
+      type: object
+    FunctionOutput_credit_alerts_list:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            type: object
+            properties:
+              key:
+                type: string
+              cnpj:
+                type: string
+              name:
+                type:
+                  - string
+                  - "null"
+              source:
+                type: string
+                enum:
+                  - covenant
+                  - rule
+                  - reporting
+              severity:
+                type: string
+                enum:
+                  - info
+                  - attention
+                  - critical
+              metric:
+                type: string
+              value:
+                type:
+                  - number
+                  - "null"
+                x-unit: native
+              threshold:
+                type:
+                  - number
+                  - "null"
+                x-unit: native
+              distance:
+                type:
+                  - number
+                  - "null"
+                x-unit: native
+                description: Quanto falta para cruzar o limiar, na unidade da métrica. Negativo
+                  = já cruzou.
+              reference_date:
+                type:
+                  - string
+                  - "null"
+              title:
+                type: string
+              evidence:
+                type:
+                  - object
+                  - "null"
+                properties:
+                  doc_id:
+                    type:
+                      - string
+                      - "null"
+                  page:
+                    type:
+                      - number
+                      - "null"
+                  quote:
+                    type:
+                      - string
+                      - "null"
+                required:
+                  - doc_id
+                  - page
+                  - quote
+                description: Procedência do limiar no regulamento. Presente só quando a origem é
+                  covenant.
+              status:
+                type: string
+                enum:
+                  - open
+                  - acknowledged
+                  - muted
+              first_detected_at:
+                type:
+                  - string
+                  - "null"
+                description: Primeira vez que este alerta foi observado (ledger append-only).
+            required:
+              - key
+              - cnpj
+              - name
+              - source
+              - severity
+              - metric
+              - value
+              - threshold
+              - distance
+              - reference_date
+              - title
+              - evidence
+              - status
+        meta:
+          type: object
+          properties:
+            count:
+              type: number
+              x-unit: count
+              x-dimension: count
+              x-scale: unit
+              x-period: none
+          required:
+            - count
+      required:
+        - data
+        - meta
+    FunctionInput_credit_alert_history:
+      type: object
+      properties:
+        cnpj:
+          type: string
+          description: Recorta por classe (CNPJ).
+        source:
+          type: string
+          enum:
+            - covenant
+            - rule
+            - reporting
+          description: "Origem: covenant (regulamento), rule (regra da mesa) ou reporting
+            (parou de reportar)."
+        since:
+          type: string
+          description: ISO 8601; devolve só o que disparou depois disso.
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 500
+          description: Registros a devolver (1–500).
+    FunctionOutput_credit_alert_history:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            type: object
+            properties:
+              alert_key:
+                type: string
+              cnpj:
+                type: string
+              source:
+                type: string
+              severity:
+                type: string
+              metric:
+                type: string
+              value:
+                type:
+                  - number
+                  - "null"
+                x-unit: native
+              threshold:
+                type:
+                  - number
+                  - "null"
+                x-unit: native
+              distance:
+                type:
+                  - number
+                  - "null"
+                x-unit: native
+              reference_date:
+                type:
+                  - string
+                  - "null"
+              title:
+                type: string
+              detected_at:
+                type: string
+            required:
+              - alert_key
+              - cnpj
+              - source
+              - severity
+              - metric
+              - value
+              - threshold
+              - distance
+              - reference_date
+              - title
+              - detected_at
+        meta:
+          type: object
+          properties:
+            count:
+              type: number
+              x-unit: count
+              x-dimension: count
+              x-scale: unit
+              x-period: none
+          required:
+            - count
+      required:
+        - data
+        - meta
+    FunctionInput_credit_alert_rules_list:
+      type: object
+    FunctionOutput_credit_alert_rules_list:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              metric:
+                type: string
+              comparator:
+                type: string
+              threshold:
+                type: number
+                x-unit: native
+              severity:
+                type: string
+              enabled:
+                type: boolean
+            required:
+              - id
+              - metric
+              - comparator
+              - threshold
+              - severity
+              - enabled
+      required:
+        - data
+    FunctionInput_credit_notes_list:
+      type: object
+      properties:
+        entity_id:
+          type: string
+          description: Recorta por classe ou cedente (CNPJ).
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 200
+          description: Notas a devolver (1–200).
+    FunctionOutput_credit_notes_list:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              entity_kind:
+                type: string
+              entity_id:
+                type: string
+              body:
+                type: string
+              author_member_id:
+                type:
+                  - string
+                  - "null"
+              author_name:
+                type:
+                  - string
+                  - "null"
+              created_at:
+                type: string
+              updated_at:
+                type: string
+            required:
+              - id
+              - entity_kind
+              - entity_id
+              - body
+              - author_member_id
+              - author_name
+              - created_at
+              - updated_at
+      required:
+        - data
+    FunctionInput_credit_regulation_terms_list:
+      type: object
+      properties:
+        cnpj:
+          type: string
+          minLength: 1
+          description: CNPJ da classe de FIDC ou do cedente, com ou sem pontuação.
+        include_history:
+          type: boolean
+          description: true inclui as linhas já encerradas (histórico do limiar).
+        status:
+          type: string
+          enum:
+            - pending
+            - confirmed
+            - rejected
+          description: Recorta por situação da revisão.
+      required:
+        - cnpj
+    FunctionOutput_credit_regulation_terms_list:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              cnpj:
+                type: string
+              term:
+                type: string
+              label:
+                type: string
+              value_num:
+                type:
+                  - number
+                  - "null"
+                x-unit: native
+              value_text:
+                type:
+                  - string
+                  - "null"
+              unit:
+                type:
+                  - string
+                  - "null"
+              doc_id:
+                type:
+                  - string
+                  - "null"
+              doc_page:
+                type:
+                  - number
+                  - "null"
+              quote:
+                type:
+                  - string
+                  - "null"
+              confidence:
+                type:
+                  - number
+                  - "null"
+                x-unit: ratio
+                x-dimension: share
+                x-scale: unit
+                x-period: none
+              status:
+                type: string
+                enum:
+                  - pending
+                  - confirmed
+                  - rejected
+              valid_from:
+                type: string
+              valid_to:
+                type:
+                  - string
+                  - "null"
+            required:
+              - id
+              - cnpj
+              - term
+              - label
+              - value_num
+              - value_text
+              - unit
+              - doc_id
+              - doc_page
+              - quote
+              - confidence
+              - status
+              - valid_from
+              - valid_to
+        meta:
+          type: object
+          properties:
+            terms:
+              type: array
+              items:
+                type: string
+          required:
+            - terms
+      required:
+        - data
+        - meta
+    FunctionInput_credit_regulation_terms_queue:
+      type: object
+      properties:
+        status:
+          type: string
+          enum:
+            - pending
+            - confirmed
+            - rejected
+          description: Recorta por situação da revisão; pending é a fila.
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 200
+          description: Limiares a devolver (1–200).
+    FunctionOutput_credit_regulation_terms_queue:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              cnpj:
+                type: string
+              term:
+                type: string
+              label:
+                type: string
+              value_num:
+                type:
+                  - number
+                  - "null"
+                x-unit: native
+              value_text:
+                type:
+                  - string
+                  - "null"
+              unit:
+                type:
+                  - string
+                  - "null"
+              doc_id:
+                type:
+                  - string
+                  - "null"
+              doc_page:
+                type:
+                  - number
+                  - "null"
+              quote:
+                type:
+                  - string
+                  - "null"
+              confidence:
+                type:
+                  - number
+                  - "null"
+                x-unit: ratio
+                x-dimension: share
+                x-scale: unit
+                x-period: none
+              status:
+                type: string
+                enum:
+                  - pending
+                  - confirmed
+                  - rejected
+              valid_from:
+                type: string
+              valid_to:
+                type:
+                  - string
+                  - "null"
+            required:
+              - id
+              - cnpj
+              - term
+              - label
+              - value_num
+              - value_text
+              - unit
+              - doc_id
+              - doc_page
+              - quote
+              - confidence
+              - status
+              - valid_from
+              - valid_to
+        meta:
+          type: object
+          properties:
+            count:
+              type: number
+              x-unit: count
+              x-dimension: count
+              x-scale: unit
+              x-period: none
+          required:
+            - count
+      required:
+        - data
+        - meta
+    ActionInput_credit_invitation_accept:
+      type: object
+      properties:
+        token:
+          type: string
+          minLength: 16
+          description: Token do convite, do link recebido por e-mail.
+      required:
+        - token
+    ActionOutput_credit_invitation_accept:
+      type: object
+      properties:
+        org_id:
+          type: string
+        org_slug:
+          type: string
+        member_id:
+          type: string
+        role:
+          type: string
+      required:
+        - org_id
+        - org_slug
+        - member_id
+        - role
+    ActionInput_credit_organization_update:
+      type: object
+      properties:
+        org:
+          type: string
+          minLength: 1
+          description: Id ou slug da mesa (de credit.me.get).
+        name:
+          type: string
+          minLength: 2
+          description: Novo nome da mesa.
+        settings:
+          type: object
+          additionalProperties: {}
+          description: "Configurações da mesa; `seatAssignment`: automatic ou manual."
+      required:
+        - org
+    ActionOutput_credit_organization_update:
+      type: object
+      properties:
+        id:
+          type: string
+        slug:
+          type: string
+        name:
+          type: string
+        cnpj:
+          type:
+            - string
+            - "null"
+        cvm_registration:
+          type:
+            - string
+            - "null"
+        status:
+          type: string
+      required:
+        - id
+        - slug
+        - name
+        - cnpj
+        - cvm_registration
+        - status
+    ActionInput_credit_member_assign:
+      type: object
+      properties:
+        org:
+          type: string
+          minLength: 1
+          description: Id ou slug da mesa (de credit.me.get).
+        user_id:
+          type: string
+          minLength: 1
+          description: Id da pessoa na plataforma (já membro da organização).
+        role:
+          type: string
+          enum:
+            - owner
+            - admin
+            - analyst
+          description: Papel do assento.
+        display_name:
+          type: string
+          minLength: 1
+          maxLength: 120
+          description: Nome de exibição na mesa (até 120 caracteres).
+      required:
+        - org
+        - user_id
+        - role
+    ActionOutput_credit_member_assign:
+      type: object
+      properties:
+        id:
+          type: string
+        role:
+          type: string
+        display_name:
+          type:
+            - string
+            - "null"
+        status:
+          type: string
+        created_at:
+          type: string
+      required:
+        - id
+        - role
+        - display_name
+        - status
+        - created_at
+    ActionInput_credit_member_update:
+      type: object
+      properties:
+        org:
+          type: string
+          minLength: 1
+          description: Id ou slug da mesa (de credit.me.get).
+        member_id:
+          type: string
+          minLength: 1
+          description: Id do assento (de credit.members.list).
+        role:
+          type: string
+          enum:
+            - owner
+            - admin
+            - analyst
+          description: Novo papel do assento.
+        status:
+          type: string
+          enum:
+            - active
+            - suspended
+          description: active reativa; suspended bloqueia o acesso sem apagar o assento.
+        display_name:
+          type: string
+          description: Novo nome de exibição.
+      required:
+        - org
+        - member_id
+    ActionOutput_credit_member_update:
+      type: object
+      properties:
+        id:
+          type: string
+        role:
+          type: string
+        display_name:
+          type:
+            - string
+            - "null"
+        status:
+          type: string
+        created_at:
+          type: string
+      required:
+        - id
+        - role
+        - display_name
+        - status
+        - created_at
+    ActionInput_credit_invitation_create:
+      type: object
+      properties:
+        org:
+          type: string
+          minLength: 1
+          description: Id ou slug da mesa (de credit.me.get).
+        email:
+          type: string
+          format: email
+          description: E-mail de quem será convidado.
+        role:
+          type: string
+          enum:
+            - owner
+            - admin
+            - analyst
+          description: Papel que a pessoa terá ao aceitar.
+      required:
+        - org
+        - email
+        - role
+    ActionOutput_credit_invitation_create:
+      type: object
+      properties:
+        invitation_id:
+          type: string
+        invite_url:
+          type: string
+      required:
+        - invitation_id
+        - invite_url
+    ActionInput_credit_invitation_revoke:
+      type: object
+      properties:
+        org:
+          type: string
+          minLength: 1
+          description: Id ou slug da mesa (de credit.me.get).
+        invitation_id:
+          type: string
+          minLength: 1
+          description: Id do convite (de credit.invitations.list).
+      required:
+        - org
+        - invitation_id
+    ActionOutput_credit_invitation_revoke:
+      type: object
+      properties:
+        revoked:
+          type: boolean
+      required:
+        - revoked
+    ActionInput_credit_watchlist_create:
+      type: object
+      properties:
+        org:
+          type: string
+          minLength: 1
+          description: Id ou slug da mesa (de credit.me.get).
+        name:
+          type: string
+          minLength: 2
+          description: Nome da watchlist.
+        slug:
+          type: string
+          description: Slug estável para a URL; derivado do nome quando omitido.
+        description:
+          type:
+            - string
+            - "null"
+          description: Descrição livre.
+        kind:
+          type: string
+          enum:
+            - book
+            - market
+          description: book = o que a casa gere ou originou; market = o que ela observa.
+      required:
+        - org
+        - name
+    ActionOutput_credit_watchlist_create:
+      type: object
+      properties:
+        id:
+          type: string
+        slug:
+          type: string
+        name:
+          type: string
+        description:
+          type:
+            - string
+            - "null"
+        kind:
+          type: string
+        item_count:
+          type: number
+      required:
+        - id
+        - slug
+        - name
+        - description
+        - kind
+        - item_count
+    ActionInput_credit_watchlist_delete:
+      type: object
+      properties:
+        org:
+          type: string
+          minLength: 1
+          description: Id ou slug da mesa (de credit.me.get).
+        list:
+          type: string
+          minLength: 1
+          description: Id ou slug da watchlist (de credit.watchlists.list).
+      required:
+        - org
+        - list
+    ActionOutput_credit_watchlist_delete:
+      type: object
+      properties:
+        deleted:
+          type: boolean
+      required:
+        - deleted
+    ActionInput_credit_watchlist_item_add:
+      type: object
+      properties:
+        org:
+          type: string
+          minLength: 1
+          description: Id ou slug da mesa (de credit.me.get).
+        list:
+          type: string
+          minLength: 1
+          description: Id ou slug da watchlist (de credit.watchlists.list).
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              cnpj:
+                type: string
+                description: CNPJ da classe de FIDC ou do cedente, com ou sem pontuação.
+              label:
+                type:
+                  - string
+                  - "null"
+                description: Apelido da posição na mesa.
+              entity_kind:
+                type: string
+                enum:
+                  - fidc_class
+                  - originator
+                description: fidc_class (default) ou originator (cedente).
+              relation:
+                type: string
+                enum:
+                  - own
+                  - tracked
+                description: own = a casa gere ou originou; tracked (default) = exposição,
+                  avaliação ou comparação.
+            required:
+              - cnpj
+          minItems: 1
+          maxItems: 500
+          description: Posições a incluir na watchlist (1–500), identificadas por CNPJ.
+      required:
+        - org
+        - list
+        - items
+    ActionOutput_credit_watchlist_item_add:
+      type: object
+      properties:
+        added:
+          type: number
+        skipped:
+          type: number
+      required:
+        - added
+        - skipped
+    ActionInput_credit_watchlist_item_remove:
+      type: object
+      properties:
+        org:
+          type: string
+          minLength: 1
+          description: Id ou slug da mesa (de credit.me.get).
+        list:
+          type: string
+          minLength: 1
+          description: Id ou slug da watchlist (de credit.watchlists.list).
+        cnpj:
+          type: string
+          minLength: 1
+          description: CNPJ da posição, com ou sem pontuação.
+      required:
+        - org
+        - list
+        - cnpj
+    ActionOutput_credit_watchlist_item_remove:
+      type: object
+      properties:
+        removed:
+          type: boolean
+      required:
+        - removed
+    ActionInput_credit_grid_set:
+      type: object
+      properties:
+        org:
+          type: string
+          minLength: 1
+          description: Id ou slug da mesa (de credit.me.get).
+        metrics:
+          type: array
+          items:
+            type: string
+          maxItems: 30
+          description: Métricas do catálogo de credit.grid.get, na ordem das colunas (até
+            30).
+      required:
+        - org
+        - metrics
+    ActionOutput_credit_grid_set:
+      type: object
+      properties:
+        columns:
+          type: array
+          items:
+            type: string
+      required:
+        - columns
+    ActionInput_credit_alert_acknowledge:
+      type: object
+      properties:
+        org:
+          type: string
+          minLength: 1
+          description: Id ou slug da mesa (de credit.me.get).
+        key:
+          type: string
+          minLength: 1
+          description: Chave do alerta (de credit.alerts.list).
+        status:
+          type: string
+          enum:
+            - acknowledged
+            - muted
+          default: acknowledged
+          description: acknowledged = visto (default); muted = silenciado nesta competência.
+      required:
+        - org
+        - key
+    ActionOutput_credit_alert_acknowledge:
+      type: object
+      properties:
+        key:
+          type: string
+        status:
+          type: string
+      required:
+        - key
+        - status
+    ActionInput_credit_alert_rule_upsert:
+      type: object
+      properties:
+        org:
+          type: string
+          minLength: 1
+          description: Id ou slug da mesa (de credit.me.get).
+        metric:
+          type: string
+          minLength: 1
+          description: Métrica do catálogo de credit.grid.get.
+        comparator:
+          type: string
+          enum:
+            - gt
+            - lt
+          description: gt dispara acima do limiar; lt, abaixo.
+        threshold:
+          type: number
+          description: Limiar na unidade da métrica (0.05 = 5% de inadimplência; 60 = 60%
+            de concentração).
+        severity:
+          type: string
+          enum:
+            - info
+            - attention
+            - critical
+          description: Severidade do alerta gerado (default attention).
+        enabled:
+          type: boolean
+          description: false desliga a regra sem apagá-la.
+      required:
+        - org
+        - metric
+        - comparator
+        - threshold
+    ActionOutput_credit_alert_rule_upsert:
+      type: object
+      properties:
+        id:
+          type: string
+        metric:
+          type: string
+        comparator:
+          type: string
+        threshold:
+          type: number
+        severity:
+          type: string
+        enabled:
+          type: boolean
+      required:
+        - id
+        - metric
+        - comparator
+        - threshold
+        - severity
+        - enabled
+    ActionInput_credit_alert_rule_delete:
+      type: object
+      properties:
+        org:
+          type: string
+          minLength: 1
+          description: Id ou slug da mesa (de credit.me.get).
+        rule_id:
+          type: string
+          minLength: 1
+          description: Id da regra (de credit.alert_rules.list).
+      required:
+        - org
+        - rule_id
+    ActionOutput_credit_alert_rule_delete:
+      type: object
+      properties:
+        deleted:
+          type: boolean
+      required:
+        - deleted
+    ActionInput_credit_note_create:
+      type: object
+      properties:
+        org:
+          type: string
+          minLength: 1
+          description: Id ou slug da mesa (de credit.me.get).
+        entity_id:
+          type: string
+          minLength: 1
+          description: CNPJ da classe de FIDC ou do cedente.
+        entity_kind:
+          type: string
+          enum:
+            - fidc_class
+            - originator
+          description: fidc_class (default) ou originator.
+        body:
+          type: string
+          minLength: 1
+          maxLength: 10000
+          description: Texto da nota (até 10.000 caracteres).
+      required:
+        - org
+        - entity_id
+        - body
+    ActionOutput_credit_note_create:
+      type: object
+      properties:
+        id:
+          type: string
+      required:
+        - id
+    ActionInput_credit_note_delete:
+      type: object
+      properties:
+        org:
+          type: string
+          minLength: 1
+          description: Id ou slug da mesa (de credit.me.get).
+        note_id:
+          type: string
+          minLength: 1
+          description: Id da nota (de credit.notes.list).
+      required:
+        - org
+        - note_id
+    ActionOutput_credit_note_delete:
+      type: object
+      properties:
+        deleted:
+          type: boolean
+      required:
+        - deleted
+    ActionInput_credit_regulation_term_propose:
+      type: object
+      properties:
+        org:
+          type: string
+          minLength: 1
+          description: Id ou slug da mesa (de credit.me.get).
+        cnpj:
+          type: string
+          minLength: 1
+          description: CNPJ da classe de FIDC, com ou sem pontuação.
+        term:
+          type: string
+          enum:
+            - subordinacao_minima
+            - inadimplencia_max
+            - concentracao_cedente_max
+            - revolvente
+            - coobrigacao_cedente
+            - taxa_administracao
+            - taxa_performance
+            - benchmark_alvo
+          description: Qual limiar do regulamento (chave do vocabulário fechado).
+        value_num:
+          type:
+            - number
+            - "null"
+          description: Valor numérico na unidade declarada (fração para razão; BRL; % a.a.).
+        value_text:
+          type:
+            - string
+            - "null"
+          description: Valor em texto quando o limiar não é numérico.
+        unit:
+          type:
+            - string
+            - "null"
+          enum:
+            - ratio
+            - brl
+            - percent_year
+            - text
+            - null
+          description: "Unidade do valor: ratio, brl, percent_year ou text."
+        doc_id:
+          type:
+            - string
+            - "null"
+          description: Documento de onde o limiar foi lido (protocolo).
+        doc_page:
+          type:
+            - integer
+            - "null"
+          description: Página do documento.
+        quote:
+          type:
+            - string
+            - "null"
+          description: Trecho literal que sustenta o limiar.
+        confidence:
+          type:
+            - number
+            - "null"
+          minimum: 0
+          maximum: 1
+          description: Confiança da extração, de 0 a 1.
+      required:
+        - org
+        - cnpj
+        - term
+    ActionOutput_credit_regulation_term_propose:
+      type: object
+      properties:
+        id:
+          type: string
+        cnpj:
+          type: string
+        term:
+          type: string
+        label:
+          type: string
+        value_num:
+          type:
+            - number
+            - "null"
+        value_text:
+          type:
+            - string
+            - "null"
+        unit:
+          type:
+            - string
+            - "null"
+        doc_id:
+          type:
+            - string
+            - "null"
+        doc_page:
+          type:
+            - number
+            - "null"
+        quote:
+          type:
+            - string
+            - "null"
+        confidence:
+          type:
+            - number
+            - "null"
+        status:
+          type: string
+          enum:
+            - pending
+            - confirmed
+            - rejected
+        valid_from:
+          type: string
+        valid_to:
+          type:
+            - string
+            - "null"
+      required:
+        - id
+        - cnpj
+        - term
+        - label
+        - value_num
+        - value_text
+        - unit
+        - doc_id
+        - doc_page
+        - quote
+        - confidence
+        - status
+        - valid_from
+        - valid_to
+    ActionInput_credit_regulation_term_review:
+      type: object
+      properties:
+        org:
+          type: string
+          minLength: 1
+          description: Id ou slug da mesa (de credit.me.get).
+        term_id:
+          type: string
+          minLength: 1
+          description: Id do limiar (de credit.regulation_terms.queue).
+        decision:
+          type: string
+          enum:
+            - confirmed
+            - rejected
+          description: confirmed liga o limiar aos alertas; rejected descarta a proposta.
+      required:
+        - org
+        - term_id
+        - decision
+    ActionOutput_credit_regulation_term_review:
+      type: object
+      properties:
+        id:
+          type: string
+        cnpj:
+          type: string
+        term:
+          type: string
+        label:
+          type: string
+        value_num:
+          type:
+            - number
+            - "null"
+        value_text:
+          type:
+            - string
+            - "null"
+        unit:
+          type:
+            - string
+            - "null"
+        doc_id:
+          type:
+            - string
+            - "null"
+        doc_page:
+          type:
+            - number
+            - "null"
+        quote:
+          type:
+            - string
+            - "null"
+        confidence:
+          type:
+            - number
+            - "null"
+        status:
+          type: string
+          enum:
+            - pending
+            - confirmed
+            - rejected
+        valid_from:
+          type: string
+        valid_to:
+          type:
+            - string
+            - "null"
+      required:
+        - id
+        - cnpj
+        - term
+        - label
+        - value_num
+        - value_text
+        - unit
+        - doc_id
+        - doc_page
+        - quote
+        - confidence
+        - status
+        - valid_from
+        - valid_to
+tags:
+  - name: Functions
+    description: Catálogo, spec e execução das leituras da mesa, chamadas por id
+  - name: Actions
+    description: Catálogo, spec, preview e execução das escritas da mesa, chamadas por id
+paths:
+  /v1/desk/actions:
+    get:
+      responses:
+        "200":
+          description: Descritores
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/CapabilityDescriptor"
+                  meta:
+                    type: object
+                    properties:
+                      next_cursor:
+                        type: "null"
+                      count:
+                        type: integer
+                    required:
+                      - next_cursor
+                      - count
+                required:
+                  - data
+                  - meta
+        default:
+          description: Erro (RFC 9457 application/problem+json)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+      operationId: creditListActions
+      tags:
+        - Actions
+      parameters:
+        - in: query
+          name: query
+          schema:
+            type: string
+            description: "Texto livre: casa com id, título e descrição da Action."
+          description: "Texto livre: casa com id, título, descrição e critério."
+      summary: Catálogo de Actions
+      description: "As escritas que este módulo publica, como descritores curtos: id,
+        efeito, recurso, scopes, confirmação exigida e a rota de execução.
+        `query` casa com id, título e descrição."
+      x-domain: credit
+      x-lifecycle: protocol
+  /v1/desk/actions/{actionId}:
+    get:
+      responses:
+        "200":
+          description: Spec da Action
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActionDescriptor"
+        default:
+          description: Erro (RFC 9457 application/problem+json)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+      operationId: creditGetAction
+      tags:
+        - Actions
+      parameters:
+        - in: path
+          name: actionId
+          schema:
+            type: string
+            description: Id qualificado da Action, como o catálogo publica
+              (`wallet.portfolio.create`).
+          required: true
+          description: Id qualificado da Action, como o catálogo em `GET {base}/actions` a
+            publica.
+      summary: Spec de uma Action
+      description: "O contrato executável: `input_schema`, `output_schema`,
+        confirmação, idempotência, efeitos e evento de auditoria."
+      x-domain: credit
+      x-lifecycle: protocol
+  /v1/desk/actions/{actionId}/preview:
+    post:
+      responses:
+        "200":
+          description: Prévia
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActionPreview"
+        default:
+          description: Erro (RFC 9457 application/problem+json)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+      operationId: creditPreviewAction
+      tags:
+        - Actions
+      parameters:
+        - in: path
+          name: actionId
+          schema:
+            type: string
+            description: Id qualificado da Action, como o catálogo publica
+              (`wallet.portfolio.create`).
+          required: true
+          description: Id qualificado da Action, como o catálogo em `GET {base}/actions` a
+            publica.
+      summary: Pré-visualiza uma Action
+      description: "O efeito que `execute` teria com este input — alvo como está,
+        mudanças e avisos — sem executar. Só para Actions com `preview: true`."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                input:
+                  type: object
+                  additionalProperties: {}
+                  default: {}
+                  description: Os parâmetros da Action, conforme `input_schema`.
+      x-domain: credit
+      x-lifecycle: protocol
+  /v1/desk/actions/{actionId}/execute:
+    post:
+      responses:
+        "200":
+          description: Resultado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActionExecution"
+        default:
+          description: Erro (RFC 9457 application/problem+json)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+      operationId: creditExecuteAction
+      tags:
+        - Actions
+      parameters:
+        - in: path
+          name: actionId
+          schema:
+            type: string
+            description: Id qualificado da Action, como o catálogo publica
+              (`wallet.portfolio.create`).
+          required: true
+          description: Id qualificado da Action, como o catálogo em `GET {base}/actions` a
+            publica.
+      summary: Executa uma Action
+      description: "Executa a escrita. Action com `confirmation: required` exige
+        `confirmed: true`; `conditional` exige quando a prévia traz avisos — a
+        recusa 409 `confirmation_required` traz a prévia em `details`. Com
+        `idempotency_key`, a mesma chave e o mesmo input repetem a primeira
+        resposta (`replayed: true`); a mesma chave com outro input responde 409
+        `idempotency_conflict`."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                input:
+                  type: object
+                  additionalProperties: {}
+                  default: {}
+                  description: Os parâmetros da Action, conforme `input_schema`.
+                confirmed:
+                  type: boolean
+                  description: Obrigatório `true` quando a Action exige confirmação.
+                idempotency_key:
+                  type: string
+                  minLength: 8
+                  maxLength: 128
+                  description: Chave do chamador; a mesma chave com o mesmo input repete a
+                    primeira resposta.
+      x-domain: credit
+      x-lifecycle: protocol
+  /v1/desk/functions:
+    get:
+      responses:
+        "200":
+          description: Descritores ranqueados
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/CapabilityDescriptor"
+                  meta:
+                    type: object
+                    properties:
+                      next_cursor:
+                        type: "null"
+                      count:
+                        type: integer
+                      total:
+                        type: integer
+                      hint:
+                        type: string
+                        description: "Presente quando nada casou: por onde responder em vez de insistir
+                          na busca."
+                    required:
+                      - next_cursor
+                      - count
+                      - total
+                required:
+                  - data
+                  - meta
+        default:
+          description: Erro (RFC 9457 application/problem+json)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+      operationId: creditListFunctions
+      tags:
+        - Functions
+      parameters:
+        - in: query
+          name: query
+          schema:
+            type: string
+            description: Texto livre sobre id, título, descrição e critério.
+          description: "Texto livre: casa com id, título, descrição e critério."
+        - in: query
+          name: domain
+          schema:
+            type: string
+            description: "Recorta ao domínio (o primeiro segmento do id): market, funds,
+              credit, documents, events, macro, us, bonds, commodities,
+              minerals."
+          description: Recorta ao domínio.
+        - in: query
+          name: subject_kind
+          schema:
+            type: string
+            description: Só funções que aceitam este tipo de objeto.
+          description: Só capacidades que aceitam este tipo de sujeito.
+        - in: query
+          name: subject_mode
+          schema:
+            type: string
+            enum:
+              - object
+              - resource
+              - none
+            description: "`object` só as que exigem objeto do grafo; `resource` só as que
+              exigem recurso de módulo; `none` só as globais."
+          description: "`object` ou `resource` só as que exigem sujeito; `none` só as
+            globais."
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+            description: Candidatos a devolver (1–100, default 50).
+          description: Candidatos a devolver.
+      summary: Catálogo de Functions
+      description: "As leituras e cálculos que este módulo publica, como descritores
+        curtos: id, título, critério de uso, sujeito, scopes e a rota de
+        execução. O spec completo, com schemas, está em `GetFunction`."
+      x-domain: credit
+      x-lifecycle: protocol
+  /v1/desk/functions/{functionId}:
+    get:
+      responses:
+        "200":
+          description: Spec da Function
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FunctionDescriptor"
+        default:
+          description: Erro (RFC 9457 application/problem+json)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+      operationId: creditGetFunction
+      tags:
+        - Functions
+      parameters:
+        - in: path
+          name: functionId
+          schema:
+            type: string
+            description: Id qualificado da Function, como o catálogo publica
+              (`wallet.portfolio.consolidated`).
+          required: true
+          description: Id qualificado da Function, como o catálogo em `GET
+            {base}/functions` a publica.
+      summary: Spec de uma Function
+      description: "O contrato executável: sujeito aceito, `input_schema`,
+        `output_schema`, forma temporal e corte, paginação, autoridade e
+        estabilidade."
+      x-domain: credit
+      x-lifecycle: protocol
+  /v1/desk/functions/{functionId}/execute:
+    post:
+      responses:
+        "200":
+          description: Resultado da execução
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FunctionExecution"
+        default:
+          description: Erro (RFC 9457 application/problem+json)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+      operationId: creditExecuteFunction
+      tags:
+        - Functions
+      parameters:
+        - in: path
+          name: functionId
+          schema:
+            type: string
+            description: Id qualificado da Function, como o catálogo publica
+              (`wallet.portfolio.consolidated`).
+          required: true
+          description: Id qualificado da Function, como o catálogo em `GET
+            {base}/functions` a publica.
+      summary: Executa uma Function
+      description: "Executa a Function no sujeito informado (`entity_id` do recurso)
+        com o `input` do spec. `at` aplica o corte temporal no campo que o spec
+        declara. Recusas trazem `details.code`: `subject_required`,
+        `subject_not_found`, `temporal_cut_unsupported`, `invalid_input`,
+        `scope_missing`."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                subject:
+                  type: object
+                  properties:
+                    entity_id:
+                      type: string
+                      description: Id publicado do objeto (`pub_…`) ou do recurso do módulo.
+                    resolve:
+                      type: string
+                      description: "Texto para resolver quando não há id: ticker, CNPJ, ISIN, código
+                        ou nome."
+                    kind:
+                      type: string
+                      description: Estreita a resolução ao tipo.
+                    subkind:
+                      type: string
+                      description: "Recorta dentro do tipo: fii, fidc, debenture, bdr."
+                  description: "O sujeito da Function: `entity_id` ou `resolve` (com `kind`).
+                    Omita nas Functions sem sujeito."
+                input:
+                  type: object
+                  additionalProperties: {}
+                  description: Os parâmetros da função, conforme `input_schema`.
+                at:
+                  type: string
+                  description: Corte temporal ISO (AAAA-MM-DD); recusado quando a função só
+                    responde o vigente.
+                series:
+                  type: string
+                  description: Papel escolhido quando o grão é por papel e o sujeito tem vários.
+      x-domain: credit
+      x-lifecycle: protocol
+x-functions:
+  - id: credit.me.get
+    module: databolsa.credit
+    domain: credit
+    title: Identidade do chamador na mesa
+    subject:
+      mode: none
+    lifecycle: default
+    stability: stable
+    host: module
+    temporal:
+      shape: snapshot
+      cut: null
+    pagination: none
+    scopes: []
+    input:
+      $ref: "#/components/schemas/FunctionInput_credit_me_get"
+    output:
+      $ref: "#/components/schemas/FunctionOutput_credit_me_get"
+  - id: credit.organization.get
+    module: databolsa.credit
+    domain: credit
+    title: Perfil da mesa
+    subject:
+      mode: resource
+      type: credit.organization
+    lifecycle: default
+    stability: stable
+    host: module
+    temporal:
+      shape: snapshot
+      cut: null
+    pagination: none
+    scopes:
+      - credit.research.read
+    input:
+      $ref: "#/components/schemas/FunctionInput_credit_organization_get"
+    output:
+      $ref: "#/components/schemas/FunctionOutput_credit_organization_get"
+  - id: credit.license.get
+    module: databolsa.credit
+    domain: credit
+    title: Licença da mesa
+    subject:
+      mode: resource
+      type: credit.organization
+    lifecycle: default
+    stability: stable
+    host: module
+    temporal:
+      shape: snapshot
+      cut: null
+    pagination: none
+    scopes:
+      - credit.research.read
+    input:
+      $ref: "#/components/schemas/FunctionInput_credit_license_get"
+    output:
+      $ref: "#/components/schemas/FunctionOutput_credit_license_get"
+  - id: credit.members.list
+    module: databolsa.credit
+    domain: credit
+    title: Assentos da mesa
+    subject:
+      mode: resource
+      type: credit.organization
+    lifecycle: default
+    stability: stable
+    host: module
+    temporal:
+      shape: snapshot
+      cut: null
+    pagination: none
+    scopes:
+      - credit.research.read
+    input:
+      $ref: "#/components/schemas/FunctionInput_credit_members_list"
+    output:
+      $ref: "#/components/schemas/FunctionOutput_credit_members_list"
+  - id: credit.invitations.list
+    module: databolsa.credit
+    domain: credit
+    title: Convites da mesa
+    subject:
+      mode: resource
+      type: credit.organization
+    lifecycle: default
+    stability: stable
+    host: module
+    temporal:
+      shape: snapshot
+      cut: null
+    pagination: none
+    scopes:
+      - credit.desk.write
+    input:
+      $ref: "#/components/schemas/FunctionInput_credit_invitations_list"
+    output:
+      $ref: "#/components/schemas/FunctionOutput_credit_invitations_list"
+  - id: credit.audit.list
+    module: databolsa.credit
+    domain: credit
+    title: Trilha de auditoria da mesa
+    subject:
+      mode: resource
+      type: credit.organization
+    lifecycle: default
+    stability: stable
+    host: module
+    temporal:
+      shape: event
+      cut: null
+    pagination: cursor
+    scopes:
+      - credit.research.read
+    input:
+      $ref: "#/components/schemas/FunctionInput_credit_audit_list"
+    output:
+      $ref: "#/components/schemas/FunctionOutput_credit_audit_list"
+  - id: credit.watchlists.list
+    module: databolsa.credit
+    domain: credit
+    title: Watchlists da mesa
+    subject:
+      mode: resource
+      type: credit.organization
+    lifecycle: default
+    stability: stable
+    host: module
+    temporal:
+      shape: snapshot
+      cut: null
+    pagination: none
+    scopes:
+      - credit.desk.read
+    input:
+      $ref: "#/components/schemas/FunctionInput_credit_watchlists_list"
+    output:
+      $ref: "#/components/schemas/FunctionOutput_credit_watchlists_list"
+  - id: credit.watchlist.items
+    module: databolsa.credit
+    domain: credit
+    title: Posições acompanhadas na watchlist
+    subject:
+      mode: resource
+      type: credit.watchlist
+    lifecycle: default
+    stability: stable
+    host: module
+    temporal:
+      shape: snapshot
+      cut: null
+    pagination: none
+    scopes:
+      - credit.desk.read
+    input:
+      $ref: "#/components/schemas/FunctionInput_credit_watchlist_items"
+    output:
+      $ref: "#/components/schemas/FunctionOutput_credit_watchlist_items"
+  - id: credit.watchlist.board
+    module: databolsa.credit
+    domain: credit
+    title: Quadro da watchlist com os números do informe
+    subject:
+      mode: resource
+      type: credit.watchlist
+    lifecycle: default
+    stability: stable
+    host: module
+    temporal:
+      shape: snapshot
+      cut: null
+    pagination: none
+    scopes:
+      - credit.desk.read
+    input:
+      $ref: "#/components/schemas/FunctionInput_credit_watchlist_board"
+    output:
+      $ref: "#/components/schemas/FunctionOutput_credit_watchlist_board"
+  - id: credit.grid.get
+    module: databolsa.credit
+    domain: credit
+    title: Colunas da grade e catálogo de métricas
+    subject:
+      mode: resource
+      type: credit.organization
+    lifecycle: default
+    stability: stable
+    host: module
+    temporal:
+      shape: snapshot
+      cut: null
+    pagination: none
+    scopes:
+      - credit.desk.read
+    input:
+      $ref: "#/components/schemas/FunctionInput_credit_grid_get"
+    output:
+      $ref: "#/components/schemas/FunctionOutput_credit_grid_get"
+  - id: credit.alerts.list
+    module: databolsa.credit
+    domain: credit
+    title: Alertas da watchlist na competência mais recente
+    subject:
+      mode: resource
+      type: credit.watchlist
+    lifecycle: default
+    stability: stable
+    host: module
+    temporal:
+      shape: snapshot
+      cut: null
+    pagination: none
+    scopes:
+      - credit.desk.read
+    input:
+      $ref: "#/components/schemas/FunctionInput_credit_alerts_list"
+    output:
+      $ref: "#/components/schemas/FunctionOutput_credit_alerts_list"
+  - id: credit.alert.history
+    module: databolsa.credit
+    domain: credit
+    title: Ledger de alertas já observados
+    subject:
+      mode: resource
+      type: credit.organization
+    lifecycle: default
+    stability: stable
+    host: module
+    temporal:
+      shape: event
+      cut: null
+    pagination: none
+    scopes:
+      - credit.desk.read
+    input:
+      $ref: "#/components/schemas/FunctionInput_credit_alert_history"
+    output:
+      $ref: "#/components/schemas/FunctionOutput_credit_alert_history"
+  - id: credit.alert_rules.list
+    module: databolsa.credit
+    domain: credit
+    title: Regras de alerta da mesa
+    subject:
+      mode: resource
+      type: credit.organization
+    lifecycle: default
+    stability: stable
+    host: module
+    temporal:
+      shape: snapshot
+      cut: null
+    pagination: none
+    scopes:
+      - credit.desk.read
+    input:
+      $ref: "#/components/schemas/FunctionInput_credit_alert_rules_list"
+    output:
+      $ref: "#/components/schemas/FunctionOutput_credit_alert_rules_list"
+  - id: credit.notes.list
+    module: databolsa.credit
+    domain: credit
+    title: Notas da mesa
+    subject:
+      mode: resource
+      type: credit.organization
+    lifecycle: default
+    stability: stable
+    host: module
+    temporal:
+      shape: snapshot
+      cut: null
+    pagination: none
+    scopes:
+      - credit.notes.read
+    input:
+      $ref: "#/components/schemas/FunctionInput_credit_notes_list"
+    output:
+      $ref: "#/components/schemas/FunctionOutput_credit_notes_list"
+  - id: credit.regulation_terms.list
+    module: databolsa.credit
+    domain: credit
+    title: Limiares do regulamento de uma classe
+    subject:
+      mode: resource
+      type: credit.organization
+    lifecycle: default
+    stability: stable
+    host: module
+    temporal:
+      shape: snapshot
+      cut: null
+    pagination: none
+    scopes:
+      - credit.extractions.read
+    input:
+      $ref: "#/components/schemas/FunctionInput_credit_regulation_terms_list"
+    output:
+      $ref: "#/components/schemas/FunctionOutput_credit_regulation_terms_list"
+  - id: credit.regulation_terms.queue
+    module: databolsa.credit
+    domain: credit
+    title: Fila de limiares da mesa inteira
+    subject:
+      mode: resource
+      type: credit.organization
+    lifecycle: default
+    stability: stable
+    host: module
+    temporal:
+      shape: snapshot
+      cut: null
+    pagination: none
+    scopes:
+      - credit.extractions.read
+    input:
+      $ref: "#/components/schemas/FunctionInput_credit_regulation_terms_queue"
+    output:
+      $ref: "#/components/schemas/FunctionOutput_credit_regulation_terms_queue"
+x-actions:
+  - id: credit.invitation.accept
+    module: databolsa.credit
+    domain: credit
+    title: Aceitar convite de mesa
+    resource:
+      type: credit.invitation
+    scopes: []
+    confirmation: none
+    idempotency: natural
+    lifecycle: default
+    audit_event: member.join
+    input:
+      $ref: "#/components/schemas/ActionInput_credit_invitation_accept"
+    output:
+      $ref: "#/components/schemas/ActionOutput_credit_invitation_accept"
+  - id: credit.organization.update
+    module: databolsa.credit
+    domain: credit
+    title: Atualizar a mesa
+    resource:
+      type: credit.organization
+    scopes:
+      - credit.desk.write
+    confirmation: conditional
+    idempotency: natural
+    lifecycle: default
+    audit_event: org.update
+    input:
+      $ref: "#/components/schemas/ActionInput_credit_organization_update"
+    output:
+      $ref: "#/components/schemas/ActionOutput_credit_organization_update"
+  - id: credit.member.assign
+    module: databolsa.credit
+    domain: credit
+    title: Atribuir assento na mesa
+    resource:
+      type: credit.member
+    scopes:
+      - credit.desk.write
+    confirmation: conditional
+    idempotency: key
+    lifecycle: default
+    audit_event: member.assign
+    input:
+      $ref: "#/components/schemas/ActionInput_credit_member_assign"
+    output:
+      $ref: "#/components/schemas/ActionOutput_credit_member_assign"
+  - id: credit.member.update
+    module: databolsa.credit
+    domain: credit
+    title: Alterar papel ou situação de um assento
+    resource:
+      type: credit.member
+    scopes:
+      - credit.desk.write
+    confirmation: conditional
+    idempotency: natural
+    lifecycle: default
+    audit_event: member.update
+    input:
+      $ref: "#/components/schemas/ActionInput_credit_member_update"
+    output:
+      $ref: "#/components/schemas/ActionOutput_credit_member_update"
+  - id: credit.invitation.create
+    module: databolsa.credit
+    domain: credit
+    title: Convidar alguém para a mesa
+    resource:
+      type: credit.invitation
+    scopes:
+      - credit.desk.write
+    confirmation: conditional
+    idempotency: key
+    lifecycle: default
+    audit_event: member.invite
+    input:
+      $ref: "#/components/schemas/ActionInput_credit_invitation_create"
+    output:
+      $ref: "#/components/schemas/ActionOutput_credit_invitation_create"
+  - id: credit.invitation.revoke
+    module: databolsa.credit
+    domain: credit
+    title: Revogar convite pendente
+    resource:
+      type: credit.invitation
+    scopes:
+      - credit.desk.write
+    confirmation: required
+    idempotency: natural
+    lifecycle: default
+    audit_event: member.invite.revoke
+    input:
+      $ref: "#/components/schemas/ActionInput_credit_invitation_revoke"
+    output:
+      $ref: "#/components/schemas/ActionOutput_credit_invitation_revoke"
+  - id: credit.watchlist.create
+    module: databolsa.credit
+    domain: credit
+    title: Criar watchlist
+    resource:
+      type: credit.watchlist
+    scopes:
+      - credit.desk.write
+    confirmation: conditional
+    idempotency: key
+    lifecycle: default
+    audit_event: watchlist.create
+    input:
+      $ref: "#/components/schemas/ActionInput_credit_watchlist_create"
+    output:
+      $ref: "#/components/schemas/ActionOutput_credit_watchlist_create"
+  - id: credit.watchlist.delete
+    module: databolsa.credit
+    domain: credit
+    title: Remover watchlist
+    resource:
+      type: credit.watchlist
+    scopes:
+      - credit.desk.write
+    confirmation: required
+    idempotency: natural
+    lifecycle: default
+    audit_event: watchlist.delete
+    input:
+      $ref: "#/components/schemas/ActionInput_credit_watchlist_delete"
+    output:
+      $ref: "#/components/schemas/ActionOutput_credit_watchlist_delete"
+  - id: credit.watchlist_item.add
+    module: databolsa.credit
+    domain: credit
+    title: Incluir posições na watchlist
+    resource:
+      type: credit.watchlist_item
+    scopes:
+      - credit.desk.write
+    confirmation: conditional
+    idempotency: key
+    lifecycle: default
+    audit_event: watchlist.item.add
+    input:
+      $ref: "#/components/schemas/ActionInput_credit_watchlist_item_add"
+    output:
+      $ref: "#/components/schemas/ActionOutput_credit_watchlist_item_add"
+  - id: credit.watchlist_item.remove
+    module: databolsa.credit
+    domain: credit
+    title: Remover posição da watchlist
+    resource:
+      type: credit.watchlist_item
+    scopes:
+      - credit.desk.write
+    confirmation: required
+    idempotency: natural
+    lifecycle: default
+    audit_event: watchlist.item.remove
+    input:
+      $ref: "#/components/schemas/ActionInput_credit_watchlist_item_remove"
+    output:
+      $ref: "#/components/schemas/ActionOutput_credit_watchlist_item_remove"
+  - id: credit.grid.set
+    module: databolsa.credit
+    domain: credit
+    title: Definir as colunas da grade
+    resource:
+      type: credit.grid
+    scopes:
+      - credit.desk.write
+    confirmation: conditional
+    idempotency: natural
+    lifecycle: default
+    audit_event: grid.update
+    input:
+      $ref: "#/components/schemas/ActionInput_credit_grid_set"
+    output:
+      $ref: "#/components/schemas/ActionOutput_credit_grid_set"
+  - id: credit.alert.acknowledge
+    module: databolsa.credit
+    domain: credit
+    title: Dar baixa ou silenciar um alerta
+    resource:
+      type: credit.alert
+    scopes:
+      - credit.desk.write
+    confirmation: none
+    idempotency: natural
+    lifecycle: default
+    audit_event: alert.acknowledged
+    input:
+      $ref: "#/components/schemas/ActionInput_credit_alert_acknowledge"
+    output:
+      $ref: "#/components/schemas/ActionOutput_credit_alert_acknowledge"
+  - id: credit.alert_rule.upsert
+    module: databolsa.credit
+    domain: credit
+    title: Criar ou atualizar uma regra de alerta
+    resource:
+      type: credit.alert_rule
+    scopes:
+      - credit.desk.write
+    confirmation: conditional
+    idempotency: natural
+    lifecycle: default
+    audit_event: alert.rule.upsert
+    input:
+      $ref: "#/components/schemas/ActionInput_credit_alert_rule_upsert"
+    output:
+      $ref: "#/components/schemas/ActionOutput_credit_alert_rule_upsert"
+  - id: credit.alert_rule.delete
+    module: databolsa.credit
+    domain: credit
+    title: Remover regra de alerta
+    resource:
+      type: credit.alert_rule
+    scopes:
+      - credit.desk.write
+    confirmation: required
+    idempotency: natural
+    lifecycle: default
+    audit_event: alert.rule.delete
+    input:
+      $ref: "#/components/schemas/ActionInput_credit_alert_rule_delete"
+    output:
+      $ref: "#/components/schemas/ActionOutput_credit_alert_rule_delete"
+  - id: credit.note.create
+    module: databolsa.credit
+    domain: credit
+    title: Escrever nota sobre uma classe ou cedente
+    resource:
+      type: credit.note
+    scopes:
+      - credit.notes.write
+    confirmation: conditional
+    idempotency: key
+    lifecycle: default
+    audit_event: note.create
+    input:
+      $ref: "#/components/schemas/ActionInput_credit_note_create"
+    output:
+      $ref: "#/components/schemas/ActionOutput_credit_note_create"
+  - id: credit.note.delete
+    module: databolsa.credit
+    domain: credit
+    title: Remover nota
+    resource:
+      type: credit.note
+    scopes:
+      - credit.notes.write
+    confirmation: required
+    idempotency: natural
+    lifecycle: default
+    audit_event: note.delete
+    input:
+      $ref: "#/components/schemas/ActionInput_credit_note_delete"
+    output:
+      $ref: "#/components/schemas/ActionOutput_credit_note_delete"
+  - id: credit.regulation_term.propose
+    module: databolsa.credit
+    domain: credit
+    title: Propor um limiar do regulamento
+    resource:
+      type: credit.extraction_review
+    scopes:
+      - credit.extractions.read
+    confirmation: conditional
+    idempotency: key
+    lifecycle: default
+    audit_event: terms.propose
+    input:
+      $ref: "#/components/schemas/ActionInput_credit_regulation_term_propose"
+    output:
+      $ref: "#/components/schemas/ActionOutput_credit_regulation_term_propose"
+  - id: credit.regulation_term.review
+    module: databolsa.credit
+    domain: credit
+    title: Confirmar ou rejeitar um limiar proposto
+    resource:
+      type: credit.extraction_review
+    scopes:
+      - credit.extractions.review
+    confirmation: conditional
+    idempotency: natural
+    lifecycle: default
+    audit_event: terms.confirmed
+    input:
+      $ref: "#/components/schemas/ActionInput_credit_regulation_term_review"
+    output:
+      $ref: "#/components/schemas/ActionOutput_credit_regulation_term_review"
+x-profiles:
+  default:
+    description: "A superfície INICIAL de mesa de crédito: o catálogo, o spec e a
+      execução de Functions (leituras) e Actions (escritas) — sete tools que
+      alcançam tudo o que o módulo faz: descubra pelo catálogo, leia o spec e
+      execute pelo id."
+    domains:
+      - credit
+    lifecycles:
+      - protocol
+  full:
+    description: Todo o contrato de mesa de crédito. Igual ao `default` quando o
+      módulo só publica o protocolo.
+    domains:
+      - credit
